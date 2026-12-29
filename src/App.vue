@@ -4,12 +4,14 @@ import { startCamera, drawCameraFrame } from './camera'
 import { drawChannels } from './drawChannels'
 import { drawGrayscale } from './drawGrayscale'
 import { drawGrayMatrix } from './formatGrayMatrix'
+import { drawBinary } from './drawBinary'
 
 const steps = [
   { name: '获取图像', title: '从一帧开始', description: '摄像头画面被缩小到 64 × 48。每个方格都是一个像素。试着移动头部，观察中心像素的数值变化。' },
   { name: '拆解通道', title: '分离红、绿、蓝', description: '同一个像素，分别看它的红、绿、蓝分量。第四张图用明暗表示透明度，白色代表完全不透明。' },
   { name: '灰度化', title: '把颜色变成亮度', description: '将红、绿、蓝分别乘以权重，再求和取整。绿色的权重最大，透明度保持原值。' },
   { name: '灰度矩阵', title: '用数字看见图像', description: '每个数字对应原来的一格像素。0 是黑色，255 是白色。观察眉毛附近，数值比额头更低吗？' },
+  { name: '二值化', title: '用阈值划分黑白', description: '灰度低于阈值的像素变黑，其余变白。拖动滑块，试着让眉毛轮廓更清楚。改变光照后，眼睛、头发和阴影也会被选中吗？' },
 ]
 const channels = ['R', 'G', 'B', 'A']
 const video = useTemplateRef('video')
@@ -20,6 +22,8 @@ const blue = useTemplateRef('blue')
 const alpha = useTemplateRef('alpha')
 const grayscale = useTemplateRef('grayscale')
 const matrix = useTemplateRef('matrix')
+const binary = useTemplateRef('binary')
+const threshold = ref(100)
 const step = ref(0)
 const status = ref('请允许浏览器访问摄像头。')
 const pixel = ref<number[]>([])
@@ -46,6 +50,7 @@ onMounted(async () => {
     const channelContexts = [red, green, blue, alpha].map(canvas => canvas.value!.getContext('2d')!)
     const grayCtx = grayscale.value!.getContext('2d')!
     const matrixCtx = matrix.value!.getContext('2d')!
+    const binaryCtx = binary.value!.getContext('2d')!
     status.value = ''
 
     function update() {
@@ -58,6 +63,7 @@ onMounted(async () => {
         drawGrayscale(frame, grayCtx)
         gray.value = frame.data[center]
         if (step.value === 3) drawGrayMatrix(frame, matrixCtx)
+        if (step.value === 4) drawBinary(frame, binaryCtx, threshold.value)
       }
       animation = requestAnimationFrame(update)
     }
@@ -97,12 +103,24 @@ onUnmounted(stop)
           <canvas class="gray" ref="grayscale" :width="width" :height="height"></canvas>
           <canvas class="matrix" ref="matrix" :width="width * 32" :height="height * 32" aria-label="64 列 48 行灰度矩阵"></canvas>
           <div class="grid"></div>
-          <div v-if="step !== 1" class="marker"></div>
+          <div v-if="step !== 1 && step !== 4" class="marker"></div>
+          <canvas v-show="step === 4" class="binary" ref="binary" :width="width" :height="height"></canvas>
+          <template v-if="step === 4">
+            <span>原始画面</span><span>灰度图</span><span>二值图</span>
+            <div class="threshold">
+              <label for="threshold">阈值 <strong>{{ threshold }}</strong></label>
+              <div class="slider">
+                0
+                <input id="threshold" v-model.number="threshold" type="range" min="0" max="255">
+                255
+              </div>
+            </div>
+          </template>
         </div>
       </div>
       <aside>
         <article :key="step">
-          <small>0{{ step + 1 }} / 04</small>
+          <small>0{{ step + 1 }} / 0{{ steps.length }}</small>
           <h2>{{ steps[step].title }}</h2>
           <p>{{ steps[step].description }}</p>
           <div v-if="pixel.length" class="sample">
@@ -114,12 +132,13 @@ onUnmounted(stop)
               {{ pixel[0] }} × 0.299 + {{ pixel[1] }} × 0.587<br>
               + {{ pixel[2] }} × 0.114 ≈ <strong>{{ gray }}</strong>
             </code>
-            <code v-else>matrix[24][32] = <strong>{{ gray }}</strong></code>
+            <code v-else-if="step === 3">matrix[24][32] = <strong>{{ gray }}</strong></code>
+            <code v-else>{{ gray }} {{ gray < threshold ? '&lt;' : '≥' }} {{ threshold }} → <strong>{{ gray < threshold ? '0 黑色' : '255 白色' }}</strong></code>
           </div>
         </article>
         <div class="controls">
           <button aria-label="上一步" :disabled="!!status || step === 0" @click="step--">← 上一步</button>
-          <button aria-label="下一步" :disabled="!!status || step === 3" @click="step++">下一步 →</button>
+          <button aria-label="下一步" :disabled="!!status || step === steps.length - 1" @click="step++">下一步 →</button>
         </div>
       </aside>
     </section>
@@ -138,7 +157,7 @@ h1 span { color: #a3b4b7; font-size: 18px; font-weight: 400; }
 .status, small, strong, button[aria-current] { color: var(--accent); }
 .status { font-size: 13px; color: #a3b4b7; }
 .ready::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: var(--accent); }
-nav { display: grid; grid-template-columns: repeat(4, 1fr); }
+nav { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
 button { cursor: pointer; font: inherit; color: inherit; border: 0; background: transparent; }
 button:disabled { opacity: .45; cursor: default; }
 button:enabled:hover { background: #203033; }
@@ -164,6 +183,26 @@ canvas { image-rendering: pixelated; }
 .step-2 .gray { transition-delay: .28s; }
 .matrix { image-rendering: auto; background: #090f10; }
 .step-3 .matrix { transition-duration: 1.2s; }
+.step-4 {
+  width: min(96cqw, calc(400cqh - 420px));
+  aspect-ratio: auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  text-align: center;
+  font-size: 14px;
+}
+.step-4 .original, .step-4 .gray, .step-4 .binary {
+  position: static;
+  height: auto;
+  grid-row: 2;
+  opacity: 1;
+}
+.step-4 span { grid-row: 1; }
+.step-4 .matrix, .step-4 .channel, .step-4 .grid { display: none; }
+.threshold { grid-column: 1 / -1; margin-top: 12px; }
+.slider { display: flex; align-items: center; gap: 12px; margin-top: 8px; font: 14px monospace; }
+.slider input { flex: 1; min-width: 0; accent-color: var(--accent); cursor: pointer; }
 .grid { background-image: linear-gradient(#101414 1px, transparent 1px), linear-gradient(90deg,#101414 1px, transparent 1px); background-size: calc(100% / 64) calc(100% / 48); }
 .step-0 .grid, .step-2 .grid { opacity: .24; transition-delay: .55s; }
 .marker { position: absolute; top: 50%; left: 50%; width: calc(100% / 64); height: calc(100% / 48); outline: 1px solid var(--accent); box-shadow: 0 0 0 2px #07191999; }
@@ -191,6 +230,7 @@ p { color: #b4c2c5; line-height: 1.8; margin: 0; }
   nav b { display: block; margin: 0 0 4px; }
   section { grid-template-columns: 1fr; margin: 12px 0; }
   .stage { height: min(71vw, 48dvh); }
+  .stage:has(.step-4) { min-height: 220px; }
   aside { padding: 16px; gap: 16px; }
   .sample { margin-top: 14px; padding-top: 12px; }
 }
