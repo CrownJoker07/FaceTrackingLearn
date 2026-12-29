@@ -6,6 +6,7 @@ import { drawGrayscale } from './drawGrayscale'
 import { createMatrixRenderer, useMatrixView } from './formatGrayMatrix'
 import { drawBinary } from './drawBinary'
 import { countGrayValues } from './histogram'
+import { drawRegion, useRegion } from './roi'
 import GrayHistogram from './GrayHistogram.vue'
 import { otsu } from './otsu'
 import VarianceCurve from './VarianceCurve.vue'
@@ -52,6 +53,11 @@ const pixel = ref<number[]>([])
 const gray = ref(0)
 const width = 640
 const height = 480
+const { region, begin, select, end } = useRegion(width, height)
+const localThreshold = ref<number | null>(null)
+const roiColor = useTemplateRef('roiColor')
+const roiGray = useTemplateRef('roiGray')
+const roiBinary = useTemplateRef('roiBinary')
 const { view, zoomAt, startDrag, pan, endDrag, reset } = useMatrixView(width, height)
 const column = computed(() => step.value === 4 ? Math.floor(view.x + width / (2 * view.zoom)) : point.value.x)
 const row = computed(() => step.value === 4 ? Math.floor(view.y + height / (2 * view.zoom)) : point.value.y)
@@ -86,6 +92,9 @@ onMounted(async () => {
     const channelContexts = [red, green, blue, alpha].map(canvas => canvas.value!.getContext('2d')!)
     const grayCtx = grayscale.value!.getContext('2d')!
     const drawGrayMatrix = createMatrixRenderer(matrix.value!)
+    const roiColorCtx = roiColor.value!.getContext('2d')!
+    const roiGrayCtx = roiGray.value!.getContext('2d')!
+    const roiBinaryCtx = roiBinary.value!.getContext('2d')!
     const binaryCtx = binary.value!.getContext('2d')!
     status.value = ''
 
@@ -93,6 +102,12 @@ onMounted(async () => {
       animation = requestAnimationFrame(update)
       if (step.value === 0) return
       const frame = drawCameraFrame(source, colorCtx)
+      if (step.value === 8) {
+        if (region.value) {
+          localThreshold.value = drawRegion(colorCtx, region.value, roiColorCtx, roiGrayCtx, roiBinaryCtx)
+        }
+        return
+      }
       const center = (row.value * width + column.value) * 4
       pixel.value = Array.from(frame.data.subarray(center, center + 4))
 
@@ -151,7 +166,7 @@ onUnmounted(stop)
           <canvas class="matrix" ref="matrix" :width="width * 3" :height="height * 3"
             aria-label="640 列 480 行灰度矩阵" @wheel.prevent="zoomAt" @dblclick="reset"
             @pointerdown="startDrag" @pointermove="pan" @lostpointercapture="endDrag"></canvas>
-          <PixelAxes v-if="step === 1 || step === 3" :x="0" :y="0" />
+          <PixelAxes v-if="step === 1 || step === 3 || step === 8" :x="0" :y="0" />
           <PixelAxes v-if="step === 4" :x="view.x" :y="view.y" />
           <template v-if="step === 3">
             <div v-for="(sample, i) in samples" :key="i" class="sample-point"
@@ -172,7 +187,19 @@ onUnmounted(stop)
           <template v-if="step === 7">
             <span>灰度图</span><span>二值图</span>
           </template>
-          <GrayHistogram v-if="step >= 6" :counts="counts" :threshold="activeThreshold" />
+          <div v-if="step === 8" class="roi-surface" @pointerdown="begin" @pointermove="select"
+            @pointerup="select" @lostpointercapture="end">
+            <div v-if="region" class="roi-box" :style="{
+              left: region.x / width * 100 + '%', top: region.y / height * 100 + '%',
+              width: region.width / width * 100 + '%', height: region.height / height * 100 + '%',
+            }"></div>
+          </div>
+          <div v-show="step === 8 && region" class="roi-previews">
+            <div>局部原图<canvas ref="roiColor"></canvas></div>
+            <div>灰度图<canvas ref="roiGray"></canvas></div>
+            <div>二值图<canvas ref="roiBinary"></canvas></div>
+          </div>
+          <GrayHistogram v-if="step === 6 || step === 7" :counts="counts" :threshold="activeThreshold" />
           <VarianceCurve v-if="step === 7" :scores="result.scores" :best="result.threshold" :threshold="activeThreshold" />
           <template v-if="step === 5 || step === 6">
             <div class="threshold">
@@ -235,6 +262,15 @@ onUnmounted(stop)
             <div class="label">橙线左侧 · 灰度 &lt; {{ threshold }}</div>
             <strong>{{ darkCount.toLocaleString() }} 个像素</strong>
             <p>这些像素在二值图中显示为黑色。</p>
+          </div>
+          <div v-else-if="step === 8 && !status" class="sample">
+            <template v-if="region">
+              <div class="label">左上角 <code>({{ region.x }}, {{ region.y }})</code></div>
+              <div class="label">选区尺寸 <code>{{ region.width }} × {{ region.height }} px</code></div>
+              <div class="label">局部 Otsu 阈值 <strong>{{ localThreshold ?? '—' }}</strong></div>
+              <p v-if="localThreshold === null">只有一种灰度，无法分组，暂时显示为白色。</p>
+            </template>
+            <span v-else>框选后查看局部图像和阈值。</span>
           </div>
           <div v-else-if="pixel.length && step > 0" class="sample">
             <div class="label">{{ step === 4 ? '视野中心' : '采样像素' }} <code>({{ column }}, {{ row }})</code></div>
@@ -359,6 +395,23 @@ canvas { image-rendering: pixelated; }
 .sample th:first-child { text-align: left; }
 .modes button { flex: 1; border-radius: 8px; padding: 9px 0; border: 1px solid var(--line); }
 .modes [aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
+.stage:has(.step-8) { min-height: 360px; }
+.step-8 { width: min(94cqw, 90cqh); margin-bottom: 26cqh; }
+.step-8 .original { opacity: 1; }
+.step-8 .channel, .step-8 .gray, .step-8 .matrix { display: none; }
+.roi-surface { position: absolute; inset: 0; z-index: 3; touch-action: none; cursor: crosshair; overflow: hidden; }
+.roi-box { position: absolute; pointer-events: none; border: 2px solid var(--accent); box-shadow: 0 0 0 200vmax #0006; }
+.roi-previews {
+  position: absolute;
+  top: calc(100% + 8px);
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  text-align: center;
+  font-size: 13px;
+}
+.roi-previews canvas { position: static; display: block; height: 16cqh; object-fit: contain; background: #131a1c; }
 .stage:has(.step-7) { min-height: 470px; }
 .threshold { grid-column: 1 / -1; margin-top: 12px; }
 .slider { display: flex; align-items: center; gap: 12px; margin-top: 8px; font: 14px monospace; }
@@ -407,7 +460,7 @@ p { color: #b4c2c5; line-height: 1.8; margin: 0; }
   .stage { height: min(71vw, 48dvh); }
   .stage:has(.step-5) { min-height: 220px; }
   .stage:has(.step-6) { min-height: 420px; }
-  nav { grid-auto-flow: row; grid-template-columns: repeat(4, 1fr); }
+  nav { grid-auto-flow: row; grid-template-columns: repeat(5, 1fr); }
   aside { padding: 16px; gap: 16px; }
   .sample { margin-top: 14px; padding-top: 12px; }
 }
