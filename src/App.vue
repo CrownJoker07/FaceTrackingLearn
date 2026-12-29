@@ -6,7 +6,7 @@ import { drawGrayscale } from './drawGrayscale'
 import { drawGrayMatrix } from './formatGrayMatrix'
 
 const steps = [
-  { name: '获取图像', title: '从一帧开始', description: '摄像头画面被缩小到 64 × 48。每个方格都是一个像素。进入下一步时，画面会定格。' },
+  { name: '获取图像', title: '从一帧开始', description: '摄像头画面被缩小到 64 × 48。每个方格都是一个像素。试着移动头部，观察中心像素的数值变化。' },
   { name: '拆解通道', title: '分离红、绿、蓝', description: '同一个像素，分别看它的红、绿、蓝分量。第四张图用明暗表示透明度，白色代表完全不透明。' },
   { name: '灰度化', title: '把颜色变成亮度', description: '将红、绿、蓝分别乘以权重，再求和取整。绿色的权重最大，透明度保持原值。' },
   { name: '灰度矩阵', title: '用数字看见图像', description: '每个数字对应原来的一格像素。0 是黑色，255 是白色。观察眉毛附近，数值比额头更低吗？' },
@@ -46,22 +46,18 @@ onMounted(async () => {
     const channelContexts = [red, green, blue, alpha].map(canvas => canvas.value!.getContext('2d')!)
     const grayCtx = grayscale.value!.getContext('2d')!
     const matrixCtx = matrix.value!.getContext('2d')!
-    let frozen = false
     status.value = ''
 
     function update() {
-      if (step.value === 0) {
-        const frame = drawCameraFrame(source, colorCtx)
-        pixel.value = Array.from(frame.data.slice(center, center + 4))
-        frozen = false
-      } else if (!frozen) {
-        // 从已显示的原图读取一次，后续三步共用这一帧。
-        const frame = colorCtx.getImageData(0, 0, width, height)
+      const frame = drawCameraFrame(source, colorCtx)
+      pixel.value = Array.from(frame.data.subarray(center, center + 4))
+
+      if (step.value === 1) {
         drawChannels(frame, channelContexts)
+      } else if (step.value >= 2) {
         drawGrayscale(frame, grayCtx)
         gray.value = frame.data[center]
-        drawGrayMatrix(frame, matrixCtx)
-        frozen = true
+        if (step.value === 3) drawGrayMatrix(frame, matrixCtx)
       }
       animation = requestAnimationFrame(update)
     }
@@ -79,7 +75,7 @@ onUnmounted(stop)
   <main>
     <header>
       <h1>从零学面部追踪<span>：用眉毛控制游戏</span></h1>
-      <div class="status" :class="{ ready: !status }">{{ status ? '等待画面' : step === 0 ? '实时采集' : '已定格' }}</div>
+      <div class="status" :class="{ ready: !status }">{{ status ? '等待画面' : '实时采集' }}</div>
     </header>
     <video ref="video" hidden autoplay muted playsinline></video>
     <nav aria-label="演示步骤">
