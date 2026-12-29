@@ -66,7 +66,7 @@ onUnmounted(stop)
       <p>把当前帧绘制到 {{ width }} × {{ height }} 的画布上，读取每个像素的红、绿、蓝和透明度。</p>
       <canvas ref="color" :width="width" :height="height"></canvas>
       <h3>拆解 RGBA 通道</h3>
-      <p>每张图只显示一个通道。越亮，数值越大。A 通道全白表示画面完全不透明。</p>
+      <p>R、G、B 分别显示红、绿、蓝的强度。A 用黑白表示透明度，黑色为完全透明，白色为完全不透明。</p>
       <div class="channels">
         <figure>
           <figcaption>R 红色</figcaption>

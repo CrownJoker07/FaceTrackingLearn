@@ -5,8 +5,10 @@ export function drawChannels(frame: ImageData, contexts: CanvasRenderingContext2
   for (const [channel, ctx] of contexts.entries()) {
     for (let i = 0; i < data.length; i += 4) {
       const value = data[i + channel]
-      image.data[i] = image.data[i + 1] = image.data[i + 2] = value
-      // 用不透明的灰度图显示通道值，包括 A 通道。
+      // RGB 只点亮对应的颜色，A 用三个相同的分量显示灰度。
+      image.data[i] = channel === 0 || channel === 3 ? value : 0
+      image.data[i + 1] = channel === 1 || channel === 3 ? value : 0
+      image.data[i + 2] = channel === 2 || channel === 3 ? value : 0
       image.data[i + 3] = 255
     }
     ctx.putImageData(image, 0, 0)
