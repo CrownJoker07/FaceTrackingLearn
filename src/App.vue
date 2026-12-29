@@ -6,8 +6,8 @@ import { formatPixelValues } from './formatPixelValues'
 const video = useTemplateRef('video')
 const color = useTemplateRef('color')
 const canvas = useTemplateRef('canvas')
-const width = 32
-const height = 16
+const width = 64
+const height = 48
 const status = ref('请允许浏览器访问摄像头。')
 const showPixels = ref(false)
 const channel = ref(0)
@@ -111,15 +111,15 @@ figcaption { display: flex; align-items: center; gap: 8px; min-height: 32px; }
 canvas, pre {
   box-sizing: border-box;
   width: 100%;
-  aspect-ratio: 2 / 1;
+  aspect-ratio: 4 / 3;
   margin: 8px 0 0;
 }
 pre {
-  padding: 3cqw 0;
+  padding: 1.5cqw 0;
   background: #202328;
   border-radius: 8px;
   text-align: center;
-  font: max(6px, 1.25cqw) / 2.75cqw ui-monospace, monospace;
+  font: max(4px, 0.62cqw) / 1.5cqw ui-monospace, monospace;
   overflow: auto;
 }
 section { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
