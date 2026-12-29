@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { startCamera, drawCameraFrame } from './camera'
 import { drawChannels } from './drawChannels'
 import { drawGrayscale } from './drawGrayscale'
 import { createMatrixRenderer, useMatrixView } from './formatGrayMatrix'
 import { drawBinary } from './drawBinary'
 import { countGrayValues } from './histogram'
+import { useDisplacement } from './displacement'
 import { drawHorizontalProjection } from './horizontalProjection'
 import { drawRegion, useRegion } from './roi'
 import GrayHistogram from './GrayHistogram.vue'
@@ -58,6 +59,12 @@ const { region, begin, select, end } = useRegion(width, height)
 const localThreshold = ref<number | null>(null)
 const projection = useTemplateRef('projection')
 const browY = ref<number | null>(null)
+const currentY = computed(() => region.value && browY.value !== null ? region.value.y + browY.value : null)
+const { baseline, displacement } = useDisplacement(currentY)
+watch(region, () => {
+  baseline.value = null
+  browY.value = null
+})
 const roiColor = useTemplateRef('roiColor')
 const roiGray = useTemplateRef('roiGray')
 const roiBinary = useTemplateRef('roiBinary')
@@ -106,13 +113,13 @@ onMounted(async () => {
       animation = requestAnimationFrame(update)
       if (step.value === 0) return
       const frame = drawCameraFrame(source, colorCtx)
-      if (step.value === 8 || step.value === 9) {
+      if (step.value >= 8) {
         if (region.value) {
           const { threshold, binaryFrame } = drawRegion(colorCtx, region.value, roiColorCtx, roiGrayCtx, roiBinaryCtx)
           localThreshold.value = threshold
-          if (step.value === 9) {
+          if (step.value >= 9) {
             browY.value = drawHorizontalProjection(binaryFrame, plotCtx)
-            if (browY.value !== null) {
+            if (step.value === 9 && browY.value !== null) {
               for (const ctx of [roiBinaryCtx, plotCtx]) {
                 ctx.fillStyle = '#ff943d'
                 ctx.fillRect(0, Math.round(browY.value), binaryFrame.width, Math.max(1, binaryFrame.height / 80))
@@ -162,7 +169,7 @@ onUnmounted(stop)
     <nav aria-label="演示步骤">
       <button v-for="(item, index) in lessons" :key="item.name"
         :aria-current="step === index ? 'step' : undefined" @click="step = index">
-        <b>0{{ index }}</b>{{ item.name }}
+        <b>{{ String(index).padStart(2, '0') }}</b>{{ item.name }}
       </button>
     </nav>
 
@@ -180,7 +187,7 @@ onUnmounted(stop)
           <canvas class="matrix" ref="matrix" :width="width * 3" :height="height * 3"
             aria-label="640 列 480 行灰度矩阵" @wheel.prevent="zoomAt" @dblclick="reset"
             @pointerdown="startDrag" @pointermove="pan" @lostpointercapture="endDrag"></canvas>
-          <PixelAxes v-if="step === 1 || step === 3 || step === 8 || step === 9" :x="0" :y="0" />
+          <PixelAxes v-if="step === 1 || step === 3 || step >= 8" :x="0" :y="0" />
           <PixelAxes v-if="step === 4" :x="view.x" :y="view.y" />
           <template v-if="step === 3">
             <div v-for="(sample, i) in samples" :key="i" class="sample-point"
@@ -201,14 +208,21 @@ onUnmounted(stop)
           <template v-if="step === 7">
             <span>灰度图</span><span>二值图</span>
           </template>
-          <div v-if="step === 8 || step === 9" class="roi-surface" @pointerdown="begin" @pointermove="select"
+          <div v-if="step >= 8" class="roi-surface" @pointerdown="begin" @pointermove="select"
             @pointerup="select" @lostpointercapture="end">
             <div v-if="region" class="roi-box" :style="{
               left: region.x / width * 100 + '%', top: region.y / height * 100 + '%',
               width: region.width / width * 100 + '%', height: region.height / height * 100 + '%',
             }">
-              <div v-if="step === 9 && browY !== null" class="brow-line"
+              <div v-if="step >= 9 && browY !== null" class="brow-line"
                 :style="{ top: (browY + 0.5) / region.height * 100 + '%' }"></div>
+              <template v-if="step === 10 && baseline !== null">
+                <div class="baseline" :style="{ top: (baseline - region.y + 0.5) / region.height * 100 + '%' }"></div>
+                <div v-if="displacement && currentY !== null" class="distance" :style="{
+                  top: (Math.min(baseline, currentY) - region.y + 0.5) / region.height * 100 + '%',
+                  height: Math.abs(displacement) / region.height * 100 + '%',
+                }"></div>
+              </template>
             </div>
           </div>
           <div v-show="(step === 8 || step === 9) && region" class="roi-previews">
@@ -236,7 +250,7 @@ onUnmounted(stop)
       </div>
       <aside>
         <article :key="step">
-          <small>{{ step === 0 ? '学习目标' : '步骤 0' + step }}</small>
+          <small>{{ step === 0 ? '学习目标' : '步骤 ' + String(step).padStart(2, '0') }}</small>
           <h2>{{ lesson.title }}</h2>
           <p>{{ lesson.why }}</p>
           <div v-if="step === 7" class="equation">
@@ -280,6 +294,22 @@ onUnmounted(stop)
             <div class="label">橙线左侧 · 灰度 &lt; {{ threshold }}</div>
             <strong>{{ darkCount.toLocaleString() }} 个像素</strong>
             <p>这些像素在二值图中显示为黑色。</p>
+          </div>
+          <div v-else-if="step === 10 && !status" class="sample">
+            <div class="modes">
+              <button :disabled="currentY === null" @click="baseline = currentY">
+                {{ baseline === null ? '校准基准位置' : '重新校准' }}
+              </button>
+            </div>
+            <p v-if="!region">先拖框选中一侧眉毛。</p>
+            <p v-else-if="currentY === null">未检测到黑色像素，请检查选框。</p>
+            <div class="label">虚线 · 基准 y <code>{{ baseline?.toFixed(1) ?? '—' }}</code></div>
+            <div class="label">橙线 · 当前 y <code>{{ currentY?.toFixed(1) ?? '—' }}</code></div>
+            <p>位移 = 基准 y − 当前 y</p>
+            <code v-if="displacement !== null && baseline !== null && currentY !== null">
+              {{ baseline.toFixed(1) }} − {{ currentY.toFixed(1) }} ≈
+              <strong>{{ displacement >= 0.05 ? '+' : '' }}{{ Number(displacement.toFixed(1)) }} px</strong>
+            </code>
           </div>
           <div v-else-if="step === 9 && !status" class="sample">
             <div class="label">框内行号 y 从 0 开始</div>
@@ -425,8 +455,21 @@ canvas { image-rendering: pixelated; }
 .modes [aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
 .stage:has(:is(.step-8, .step-9)) { min-height: 360px; }
 :is(.step-8, .step-9) { width: min(94cqw, 90cqh); margin-bottom: 26cqh; }
-:is(.step-8, .step-9) .original { opacity: 1; }
-:is(.step-8, .step-9) .channel, :is(.step-8, .step-9) .gray, :is(.step-8, .step-9) .matrix { display: none; }
+:is(.step-8, .step-9, .step-10) .original { opacity: 1; }
+:is(.step-8, .step-9, .step-10) .channel, :is(.step-8, .step-9, .step-10) .gray, :is(.step-8, .step-9, .step-10) .matrix { display: none; }
+.baseline { position: absolute; width: 100%; border-top: 2px dashed var(--accent); transform: translateY(-50%); }
+.distance { position: absolute; right: 12%; width: 2px; background: white; filter: drop-shadow(0 0 2px black); }
+.distance::before, .distance::after {
+  content: '';
+  position: absolute;
+  left: -3px;
+  width: 8px;
+  height: 8px;
+  border: solid white;
+  border-width: 2px 2px 0 0;
+}
+.distance::before { top: 0; transform: rotate(-45deg); }
+.distance::after { bottom: 0; transform: rotate(135deg); }
 .roi-surface { position: absolute; inset: 0; z-index: 3; touch-action: none; cursor: crosshair; overflow: hidden; }
 .roi-box { position: absolute; pointer-events: none; border: 2px solid var(--accent); box-shadow: 0 0 0 200vmax #0006; }
 .brow-line { position: absolute; width: 100%; height: 2px; transform: translateY(-50%); background: #ff943d; }
@@ -490,7 +533,7 @@ p { color: #b4c2c5; line-height: 1.8; margin: 0; }
   .stage { height: min(71vw, 48dvh); }
   .stage:has(.step-5) { min-height: 220px; }
   .stage:has(.step-6) { min-height: 420px; }
-  nav { grid-auto-flow: row; grid-template-columns: repeat(5, 1fr); }
+  nav { grid-auto-flow: row; grid-template-columns: repeat(4, 1fr); }
   aside { padding: 16px; gap: 16px; }
   .sample { margin-top: 14px; padding-top: 12px; }
 }
