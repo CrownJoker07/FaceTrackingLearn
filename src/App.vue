@@ -33,6 +33,15 @@ const result = computed(() => otsu(counts.value))
 const activeThreshold = computed(() =>
   step.value === 7 && automatic.value ? result.value.threshold ?? 0 : threshold.value
 )
+const groups = computed(() => {
+  const t = activeThreshold.value
+  return [counts.value.subarray(0, t), counts.value.subarray(t)].map((bins, index) => {
+    const start = index === 0 ? 0 : t
+    const count = bins.reduce((sum, n) => sum + n, 0)
+    const sum = bins.reduce((sum, n, i) => sum + (start + i) * n, 0)
+    return { count, weight: count / (width * height), mean: count ? sum / count : null }
+  })
+})
 const lesson = computed(() => lessons[step.value])
 const detail = useTemplateRef('detail')
 const point = ref({ x: 320, y: 240 })
@@ -185,6 +194,11 @@ onUnmounted(stop)
           <small>{{ step === 0 ? '学习目标' : '步骤 0' + step }}</small>
           <h2>{{ lesson.title }}</h2>
           <p>{{ lesson.why }}</p>
+          <div v-if="step === 7" class="equation">
+            <strong>σ²<sub>B</sub>(t) = w₀ × w₁ × (μ₀ − μ₁)²</strong>
+            <div>w = 组内像素数 ÷ 总像素数</div>
+            <div>μ = 组内灰度总和 ÷ 组内像素数</div>
+          </div>
           <p class="action">{{ lesson.action }}</p>
           <div v-if="step === 7 && !status" class="sample">
             <div class="modes">
@@ -197,7 +211,25 @@ onUnmounted(stop)
               255
             </div>
             <p v-if="automatic && result.threshold === null">整帧只有一种灰度，暂时全部显示为白色。</p>
-            <p v-else>橙线左侧变黑，右侧变白。当前类间方差为 {{ result.scores[activeThreshold].toFixed(1) }}。</p>
+            <template v-else>
+              <table>
+                <thead><tr><th>分组</th><th>像素数</th><th>占比 w</th><th>均值 μ</th></tr></thead>
+                <tbody>
+                  <tr v-for="(group, i) in groups" :key="i">
+                    <th>{{ i === 0 ? '暗 ₀' : '亮 ₁' }}</th>
+                    <td>{{ group.count.toLocaleString() }}</td>
+                    <td>{{ group.weight.toFixed(4) }}</td>
+                    <td>{{ group.mean?.toFixed(1) ?? '—' }}</td>
+                  </tr>
+                </tbody>
+              </table>
+              <p v-if="groups.some(group => !group.count)">有一组为空，无法比较均值。请调整阈值。</p>
+              <div v-else class="calculation">
+                {{ groups[0].weight.toFixed(4) }} × {{ groups[1].weight.toFixed(4) }}
+                × ({{ groups[0].mean?.toFixed(1) }} − {{ groups[1].mean?.toFixed(1) }})²
+                ≈ <strong>{{ result.scores[activeThreshold].toFixed(1) }}</strong>
+              </div>
+            </template>
           </div>
           <div v-else-if="step === 6 && !status" class="sample">
             <div class="label">橙线左侧 · 灰度 &lt; {{ threshold }}</div>
@@ -319,6 +351,12 @@ canvas { image-rendering: pixelated; }
 .step-7 .histogram, .step-7 .variance { grid-column: 1 / -1; }
 .step-7 .plot { height: 15cqh; }
 .modes { display: flex; gap: 8px; margin-bottom: 12px; }
+.equation, .calculation { margin-top: 10px; font-size: 14px; line-height: 1.65; font-variant-numeric: tabular-nums; }
+.equation strong { font-size: 17px; }
+.equation ~ .sample { margin-top: 12px; padding-top: 12px; }
+.sample table { width: 100%; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
+.sample th { color: #b4c2c5; font-weight: 400; }
+.sample th:first-child { text-align: left; }
 .modes button { flex: 1; border-radius: 8px; padding: 9px 0; border: 1px solid var(--line); }
 .modes [aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
 .stage:has(.step-7) { min-height: 470px; }
