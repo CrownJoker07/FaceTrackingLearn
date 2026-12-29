@@ -21,8 +21,6 @@ const alpha = useTemplateRef('alpha')
 const grayscale = useTemplateRef('grayscale')
 const matrix = useTemplateRef('matrix')
 const step = ref(0)
-const playing = ref(false)
-const progress = ref(0)
 const status = ref('请允许浏览器访问摄像头。')
 const pixel = ref<number[]>([])
 const gray = ref(0)
@@ -31,19 +29,6 @@ const height = 48
 const center = (height / 2 * width + width / 2) * 4
 let stream: MediaStream | undefined
 let animation: number
-let lastTime = 0
-
-function selectStep(index: number) {
-  playing.value = false
-  progress.value = 0
-  step.value = index
-}
-
-function togglePlayback() {
-  if (step.value === steps.length - 1) selectStep(0)
-  playing.value = !playing.value
-}
-
 function stop() {
   cancelAnimationFrame(animation)
   stream?.getTracks().forEach(track => track.stop())
@@ -64,17 +49,7 @@ onMounted(async () => {
     let frozen = false
     status.value = ''
 
-    function update(time: number) {
-      if (playing.value) {
-        progress.value += Math.min(time - lastTime, 100) / 5000
-        if (progress.value >= 1) {
-          step.value++
-          progress.value = 0
-          if (step.value === steps.length - 1) playing.value = false
-        }
-      }
-      lastTime = time
-
+    function update() {
       if (step.value === 0) {
         const frame = drawCameraFrame(source, colorCtx)
         pixel.value = Array.from(frame.data.slice(center, center + 4))
@@ -90,7 +65,7 @@ onMounted(async () => {
       }
       animation = requestAnimationFrame(update)
     }
-    update(performance.now())
+    update()
   } catch (error) {
     stop()
     status.value = '无法启动摄像头：' + (error instanceof Error ? error.message : String(error))
@@ -109,9 +84,8 @@ onUnmounted(stop)
     <video ref="video" hidden autoplay muted playsinline></video>
     <nav aria-label="演示步骤">
       <button v-for="(item, index) in steps" :key="item.name" :disabled="!!status"
-        :aria-current="step === index ? 'step' : undefined" @click="selectStep(index)">
+        :aria-current="step === index ? 'step' : undefined" @click="step = index">
         <b>0{{ index + 1 }}</b>{{ item.name }}
-        <i v-if="step === index" :style="{ transform: 'scaleX(' + progress + ')' }"></i>
       </button>
     </nav>
 
@@ -148,11 +122,8 @@ onUnmounted(stop)
           </div>
         </article>
         <div class="controls">
-          <button aria-label="上一步" :disabled="!!status || step === 0" @click="selectStep(step - 1)">←</button>
-          <button class="play" :disabled="!!status" @click="togglePlayback">
-            {{ playing ? 'Ⅱ　暂停' : step === 3 ? '↻　重播' : '▶　播放' }}
-          </button>
-          <button aria-label="下一步" :disabled="!!status || step === 3" @click="selectStep(step + 1)">→</button>
+          <button aria-label="上一步" :disabled="!!status || step === 0" @click="step--">← 上一步</button>
+          <button aria-label="下一步" :disabled="!!status || step === 3" @click="step++">下一步 →</button>
         </div>
       </aside>
     </section>
@@ -175,11 +146,10 @@ nav { display: grid; grid-template-columns: repeat(4, 1fr); }
 button { cursor: pointer; font: inherit; color: inherit; border: 0; background: transparent; }
 button:disabled { opacity: .45; cursor: default; }
 button:enabled:hover { background: #203033; }
-nav button { position: relative; padding: 14px 0; border-bottom: 2px solid var(--line); color: #97a9ad; }
+nav button { padding: 14px 0; border-bottom: 2px solid var(--line); color: #97a9ad; }
 nav b, small, code, .values { font-family: ui-monospace, monospace; }
 nav b { margin-right: 12px; font-size: 13px; }
 nav button[aria-current] { border-color: #327c70; }
-nav i { position: absolute; inset: auto 0 -2px; height: 2px; background: var(--accent); transform-origin: left; }
 section { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 26vw, 390px); margin: 24px 0; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
 .stage { display: grid; place-items: center; height: clamp(400px, calc(100dvh - 192px), 840px); container-type: size; background: radial-gradient(#293237 1px, transparent 1px) 0 0 / 18px 18px, #080c0e; }
 .stage p { padding: 20px; }
@@ -216,9 +186,7 @@ p { color: #b4c2c5; line-height: 1.8; margin: 0; }
 .values strong { display: block; color: white; font-size: 20px; margin-top: 6px; }
 .formula { line-height: 2; font-size: 14px; }
 .controls { gap: 10px; }
-.controls button { height: 44px; min-width: 44px; border-radius: 9px; border: 1px solid #39484a; font-size: 19px; }
-.controls .play { flex: 1; background: var(--accent); color: #08231e; font-size: 15px; font-weight: 650; border: none; }
-.play:enabled:hover { background: #98fae4; }
+.controls button { flex: 1; height: 44px; border-radius: 9px; border: 1px solid #39484a; font-size: 15px; }
 @media (max-width: 820px) {
   header { min-height: 68px; }
   h1 { display: block; font-size: 17px; }
