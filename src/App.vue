@@ -50,25 +50,24 @@ onUnmounted(stop)
 <template>
   <main>
     <h1>从零学面部追踪：用眉毛控制游戏</h1>
-    <h2>第一章 · 从摄像头画面到灰度矩阵</h2>
     <p v-if="status" role="status">{{ status }}</p>
     <video ref="video" hidden autoplay muted playsinline></video>
 
     <section>
-      <h3>第一步 · 获取摄像头画面</h3>
+      <h2>第一步 · 获取摄像头画面</h2>
       <p>把当前帧绘制到 {{ width }} × {{ height }} 的画布上，读取每个像素的红、绿、蓝和透明度。</p>
       <canvas ref="color" :width="width" :height="height"></canvas>
     </section>
 
     <section>
-      <h3>第二步 · 绘制灰度图</h3>
+      <h2>第二步 · 绘制灰度图</h2>
       <p>按 RGB 的权重计算亮度，再把同一个灰度值写入三个颜色通道。</p>
       <code>灰度值 = round(0.299 × R + 0.587 × G + 0.114 × B)</code>
       <canvas ref="grayscale" :width="width" :height="height"></canvas>
     </section>
 
     <section>
-      <h3>第三步 · 查看灰度矩阵</h3>
+      <h2>第三步 · 查看灰度矩阵</h2>
       <p>按灰度图上的位置逐行排列数字。每个数字对应一个像素，0 是黑色，255 是白色。</p>
       <pre>{{ matrix }}</pre>
     </section>
@@ -80,8 +79,7 @@ body { margin: 0; background: #101215; color: #eef1f5; font-family: system-ui, s
 main { width: min(96%, 1200px); margin: 32px auto; container-type: inline-size; }
 h1 { font-size: 26px; }
 section { margin-top: 32px; }
-h2 { font-size: 22px; }
-h3 { font-size: 20px; margin: 0; }
+h2 { font-size: 20px; margin: 0; }
 p, code { color: #c1c8d1; line-height: 1.6; }
 p { margin: 8px 0; }
 canvas, pre {
