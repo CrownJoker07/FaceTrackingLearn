@@ -13,7 +13,4 @@ export function drawChannels(frame: ImageData, contexts: CanvasRenderingContext2
     }
     ctx.putImageData(image, 0, 0)
   }
-
-  const center = (Math.floor(height / 2) * width + Math.floor(width / 2)) * 4
-  return data.slice(center, center + 4).join(', ')
 }
