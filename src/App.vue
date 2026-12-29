@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
+import { drawImages } from './drawImages'
+import { formatPixelValues } from './formatPixelValues'
 
 const video = useTemplateRef('video')
 const color = useTemplateRef('color')
@@ -40,25 +42,13 @@ onMounted(async () => {
 
     const drawFrame = () => {
       ctx.drawImage(source, 0, 0, target.width, target.height)
-      if (!showPixels.value) colorCtx.drawImage(target, 0, 0)
       const frame = ctx.getImageData(0, 0, target.width, target.height)
-      const { data } = frame
-      let colors = ''
-      let grays = ''
-      for (let i = 0; i < data.length; i += 4) {
-        const gray = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2])
-        if (showPixels.value) {
-          const separator = (i / 4 + 1) % target.width === 0 ? '\n' : ' '
-          colors += String(data[i + channel.value]).padStart(3) + separator
-          grays += String(gray).padStart(3) + separator
-        }
-        data[i] = data[i + 1] = data[i + 2] = gray
-      }
       if (showPixels.value) {
+        const { colors, grays } = formatPixelValues(frame, channel.value)
         colorValues.value = colors
         grayValues.value = grays
       } else {
-        ctx.putImageData(frame, 0, 0)
+        drawImages(frame, colorCtx, ctx)
       }
       animation = requestAnimationFrame(drawFrame)
     }
