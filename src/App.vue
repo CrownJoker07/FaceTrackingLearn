@@ -1,27 +1,18 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
-import { drawImages } from './drawImages'
-import { formatPixelValues } from './formatPixelValues'
+import { startCamera, drawCameraFrame } from './camera'
+import { drawGrayscale } from './drawGrayscale'
+import { formatGrayMatrix } from './formatGrayMatrix'
 
 const video = useTemplateRef('video')
 const color = useTemplateRef('color')
-const canvas = useTemplateRef('canvas')
+const grayscale = useTemplateRef('grayscale')
 const width = 64
 const height = 48
 const status = ref('请允许浏览器访问摄像头。')
-const showPixels = ref(false)
-const channel = ref(0)
-const colorValues = ref('')
-const grayValues = ref('')
-const colorMatrix = useTemplateRef('colorMatrix')
-const grayMatrix = useTemplateRef('grayMatrix')
+const matrix = ref('')
 let stream: MediaStream | undefined
 let animation: number
-
-function syncScroll(source: HTMLElement, target: HTMLElement) {
-  target.scrollLeft = source.scrollLeft
-  target.scrollTop = source.scrollTop
-}
 
 function stop() {
   cancelAnimationFrame(animation)
@@ -30,33 +21,20 @@ function stop() {
 
 onMounted(async () => {
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: true })
-    const source = video.value
-    if (!source) return stop()
-    source.srcObject = stream
+    const source = video.value!
+    stream = await startCamera(source)
+    if (!video.value) return stop()
     await source.play()
+    if (!color.value) return
 
-    const target = canvas.value
-    if (!target) return
-    const colorCtx = color.value!.getContext('2d')!
-    const ctx = target.getContext('2d', { willReadFrequently: true })!
-    const scale = Math.min(source.videoWidth / width, source.videoHeight / height)
-    const cropWidth = width * scale
-    const cropHeight = height * scale
-    const x = (source.videoWidth - cropWidth) / 2
-    const y = (source.videoHeight - cropHeight) / 2
+    const colorCtx = color.value.getContext('2d', { willReadFrequently: true })!
+    const grayCtx = grayscale.value!.getContext('2d')!
     status.value = ''
 
     const drawFrame = () => {
-      ctx.drawImage(source, x, y, cropWidth, cropHeight, 0, 0, width, height)
-      const frame = ctx.getImageData(0, 0, width, height)
-      if (showPixels.value) {
-        const { colors, grays } = formatPixelValues(frame, channel.value)
-        colorValues.value = colors
-        grayValues.value = grays
-      } else {
-        drawImages(frame, colorCtx, ctx)
-      }
+      const frame = drawCameraFrame(source, colorCtx)
+      drawGrayscale(frame, grayCtx)
+      matrix.value = formatGrayMatrix(frame)
       animation = requestAnimationFrame(drawFrame)
     }
     drawFrame()
@@ -71,57 +49,50 @@ onUnmounted(stop)
 
 <template>
   <main>
-    <header>
-      <h1>实时灰度对比</h1>
-      <button :disabled="!!status" @click="showPixels = !showPixels">
-        {{ showPixels ? '图像视图' : '像素值视图' }}
-      </button>
-    </header>
-    <section>
-      <figure>
-        <figcaption>
-          {{ showPixels ? '颜色通道' : '原始彩色画面' }}
-          <select v-if="showPixels" v-model="channel" aria-label="颜色通道">
-            <option :value="0">R</option>
-            <option :value="1">G</option>
-            <option :value="2">B</option>
-          </select>
-        </figcaption>
-        <video ref="video" hidden autoplay muted playsinline></video>
-        <canvas v-show="!showPixels" ref="color" :width="width" :height="height"></canvas>
-        <pre v-show="showPixels" ref="colorMatrix" @scroll="syncScroll(colorMatrix!, grayMatrix!)">{{ colorValues }}</pre>
-      </figure>
-      <figure>
-        <figcaption>{{ showPixels ? '灰度值' : '手写灰度画面' }}</figcaption>
-        <canvas v-show="!showPixels" ref="canvas" :width="width" :height="height"></canvas>
-        <pre v-show="showPixels" ref="grayMatrix" @scroll="syncScroll(grayMatrix!, colorMatrix!)">{{ grayValues }}</pre>
-      </figure>
-    </section>
+    <h1>从摄像头画面到灰度矩阵</h1>
     <p v-if="status" role="status">{{ status }}</p>
+    <video ref="video" hidden autoplay muted playsinline></video>
+
+    <section>
+      <h2>第一步 · 获取摄像头画面</h2>
+      <p>把当前帧绘制到 {{ width }} × {{ height }} 的画布上，读取每个像素的红、绿、蓝和透明度。</p>
+      <canvas ref="color" :width="width" :height="height"></canvas>
+    </section>
+
+    <section>
+      <h2>第二步 · 绘制灰度图</h2>
+      <p>按 RGB 的权重计算亮度，再把同一个灰度值写入三个颜色通道。</p>
+      <code>灰度值 = round(0.299 × R + 0.587 × G + 0.114 × B)</code>
+      <canvas ref="grayscale" :width="width" :height="height"></canvas>
+    </section>
+
+    <section>
+      <h2>第三步 · 查看灰度矩阵</h2>
+      <p>按灰度图上的位置逐行排列数字。每个数字对应一个像素，0 是黑色，255 是白色。</p>
+      <pre>{{ matrix }}</pre>
+    </section>
   </main>
 </template>
 
 <style>
-body { margin: 4px; background: #101215; color: #eef1f5; font-family: system-ui, sans-serif; }
-header, figcaption { padding: 0 4px; }
-h1 { margin: 6px 0; font-size: 20px; }
-header { display: flex; align-items: center; justify-content: space-between; }
-button, select { color: inherit; background: #292d33; border: 1px solid #50555d; border-radius: 6px; padding: 5px 10px; cursor: pointer; }
-figcaption { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+body { margin: 0; background: #101215; color: #eef1f5; font-family: system-ui, sans-serif; }
+main { width: min(96%, 1200px); margin: 32px auto; container-type: inline-size; }
+h1 { font-size: 26px; }
+section { margin-top: 32px; }
+h2 { font-size: 20px; margin: 0; }
+p, code { color: #c1c8d1; line-height: 1.6; }
+p { margin: 8px 0; }
 canvas, pre {
   box-sizing: border-box;
   width: 100%;
   aspect-ratio: 4 / 3;
   display: block;
-  margin: 4px 0 0;
+  margin: 12px 0 0;
 }
 pre {
-  padding: 0;
   background: #202328;
   text-align: center;
-  font: max(4px, 0.645cqw) / 1.5625cqw ui-monospace, monospace;
+  font: max(6px, 0.645cqw) / 1.5625cqw ui-monospace, monospace;
   overflow: auto;
 }
-section { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
-figure { margin: 0; min-width: 0; container-type: inline-size; }
 </style>
