@@ -6,6 +6,7 @@ import { drawGrayscale } from './drawGrayscale'
 import { createMatrixRenderer, useMatrixView } from './formatGrayMatrix'
 import { drawBinary } from './drawBinary'
 import { countGrayValues } from './histogram'
+import { updateBrowState } from './hysteresis'
 import { isBrowRaised } from './browThreshold'
 import { useEma } from './ema'
 import { useRelativeDisplacement } from './relativeDisplacement'
@@ -74,9 +75,20 @@ const eyeY = ref<number | null>(null)
 const { baseline: reference, gap, calibrate, absolute, relative } = useRelativeDisplacement(currentY, eyeY)
 const { alpha, latest, previous, sample, clear, limit, points, capacity } = useEma()
 const browThreshold = ref(5)
-const raised = computed(() => isBrowRaised(latest.value?.smooth, browThreshold.value))
-const chartLimit = computed(() => step.value === 13
-  ? Math.max(limit.value, Math.ceil((browThreshold.value + 1) / 5) * 5)
+const upper = ref(5)
+const lower = ref(2)
+const entryThreshold = computed(() => step.value === 14 ? upper.value : browThreshold.value)
+const raised = ref<boolean | null>(null)
+watch([step, latest, entryThreshold, lower], (_, [previousStep]) => {
+  const value = latest.value?.smooth
+  if (step.value === 14 && value !== undefined) {
+    raised.value = updateBrowState(value, previousStep === 14 && raised.value === true, upper.value, lower.value)
+  } else {
+    raised.value = step.value === 13 ? isBrowRaised(value, browThreshold.value) : null
+  }
+})
+const chartLimit = computed(() => step.value >= 13
+  ? Math.max(limit.value, Math.ceil((entryThreshold.value + 1) / 5) * 5)
   : limit.value)
 watch(reference, clear)
 watch(step, () => {
@@ -286,13 +298,20 @@ onUnmounted(stop)
           </template>
         </div>
         <div v-if="step >= 12 && !status" class="signal">
-          <div class="legend"><span v-if="step === 12">原始位移</span><span v-else>┄ 阈值 {{ browThreshold }} px</span><strong>EMA 平滑位移</strong>位移 (px)</div>
+          <div class="legend">
+            <span v-if="step === 12">原始位移</span>
+            <span v-else>┄ {{ step === 14 ? '进入' : '阈值' }} {{ entryThreshold }} px</span>
+            <span v-if="step === 14" class="release">┄ 退出 {{ lower }} px</span>
+            <strong>EMA 平滑位移 (px)</strong>
+          </div>
           <div class="chart">
             <span>+{{ chartLimit }}</span><span>0</span><span>−{{ chartLimit }}</span>
             <svg :viewBox="'0 0 ' + (capacity - 1) + ' 100'" preserveAspectRatio="none" aria-label="眉毛位移曲线">
-              <line v-if="step === 13" x1="0" x2="100%" :y1="50 - browThreshold / chartLimit * 50"
-                :y2="50 - browThreshold / chartLimit * 50" stroke="#ff943d" stroke-dasharray="6 4" vector-effect="non-scaling-stroke" />
+              <line v-if="step >= 13" x1="0" x2="100%" :y1="50 - entryThreshold / chartLimit * 50"
+                :y2="50 - entryThreshold / chartLimit * 50" stroke="#ff943d" stroke-dasharray="6 4" vector-effect="non-scaling-stroke" />
               <polyline v-else :points="points('raw', chartLimit)" stroke="#ff943d" />
+              <line v-if="step === 14" x1="0" x2="100%" :y1="50 - lower / chartLimit * 50"
+                :y2="50 - lower / chartLimit * 50" stroke="#8abaff" stroke-dasharray="6 4" vector-effect="non-scaling-stroke" />
               <polyline :points="points('smooth', chartLimit)" stroke="var(--accent)" />
             </svg>
           </div>
@@ -366,10 +385,18 @@ onUnmounted(stop)
               <div class="label">绝对位移 <code>{{ absolute?.toFixed(1) ?? '—' }} px</code></div>
               <div class="label">相对位移 <strong>{{ relative?.toFixed(1) ?? '—' }} px</strong></div>
             </template>
-            <template v-else-if="step === 13">
+            <template v-else-if="step >= 13">
               <p v-if="gap !== null && !reference">放松眉毛，校准后开始判定。</p>
-              <label class="label" for="brow-threshold">抬眉阈值 <b>{{ browThreshold }} px</b></label>
-              <input id="brow-threshold" type="range" min="1" max="30" v-model.number="browThreshold">
+              <template v-if="step === 14">
+                <label class="label" for="upper">进入阈值 ≥ <b>{{ upper }} px</b></label>
+                <input id="upper" type="range" :min="lower + 1" max="30" v-model.number="upper">
+                <label class="label" for="lower">退出阈值 ≤ <b class="release">{{ lower }} px</b></label>
+                <input id="lower" type="range" min="0" :max="upper - 1" v-model.number="lower">
+              </template>
+              <template v-else>
+                <label class="label" for="brow-threshold">抬眉阈值 <b>{{ browThreshold }} px</b></label>
+                <input id="brow-threshold" type="range" min="1" max="30" v-model.number="browThreshold">
+              </template>
               <div class="label">平滑位移 <code>{{ latest?.smooth.toFixed(2) ?? '—' }} px</code></div>
               <div class="label">当前状态
                 <output :class="{ raised }">{{ raised === null ? '—' : raised ? '抬眉' : '未抬眉' }}</output>
@@ -549,16 +576,16 @@ canvas { image-rendering: pixelated; }
 .modes [aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
 .stage:has(:is(.step-8, .step-9)) { min-height: 360px; }
 :is(.step-8, .step-9) { width: min(94cqw, 90cqh); margin-bottom: 26cqh; }
-:is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13) .original { opacity: 1; }
-:is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13) .channel, :is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13) .gray, :is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13) .matrix { display: none; }
-:is(.step-11, .step-12, .step-13) .roi-box { box-shadow: none; }
-:is(.step-11, .step-12, .step-13) .eye-box { border-color: #8abaff; }
-:is(.step-11, .step-12, .step-13) .eye-box .brow-line { background: #8abaff; }
-:is(.step-11, .step-12, .step-13) .distance { pointer-events: none; }
-.stage:has(.step-12, .step-13) { min-height: 440px; }
-.step-12, .step-13 { width: min(94cqw, 84cqh); margin-bottom: 34cqh; }
+:is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14) .original { opacity: 1; }
+:is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14) .channel, :is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14) .gray, :is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14) .matrix { display: none; }
+:is(.step-11, .step-12, .step-13, .step-14) .roi-box { box-shadow: none; }
+:is(.step-11, .step-12, .step-13, .step-14) .eye-box { border-color: #8abaff; }
+:is(.step-11, .step-12, .step-13, .step-14) .eye-box .brow-line { background: #8abaff; }
+:is(.step-11, .step-12, .step-13, .step-14) .distance { pointer-events: none; }
+.stage:has(.step-12, .step-13, .step-14) { min-height: 440px; }
+.step-12, .step-13, .step-14 { width: min(94cqw, 84cqh); margin-bottom: 34cqh; }
 .signal { position: absolute; bottom: 2%; width: 92%; font-size: 12px; color: #a8babc; text-align: right; }
-.legend { display: flex; gap: 14px; margin-bottom: 12px; }
+.legend { display: flex; gap: clamp(4px, 1cqw, 14px); flex-wrap: wrap; margin-bottom: 12px; }
 .legend span { color: #ff943d; }
 .chart { position: relative; margin: 0 0 10px 38px; height: 18cqh; border: 1px solid var(--line); }
 .chart::before { content: ''; position: absolute; inset: 50% 0 auto; border-top: 1px dashed #536367; }
@@ -567,8 +594,10 @@ canvas { image-rendering: pixelated; }
 .chart span:nth-child(3) { top: 100%; }
 .chart svg { position: relative; width: 100%; height: 100%; overflow: visible; }
 .chart polyline { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
-#brow-threshold { width: 100%; margin: 0 0 12px; accent-color: #ff943d; }
-label[for="brow-threshold"] b { color: #ff943d; }
+#upper, #lower, #brow-threshold { width: 100%; margin: 0 0 12px; accent-color: #ff943d; }
+#lower { accent-color: #8abaff; }
+.legend .release, .comparison .release { color: #8abaff; }
+label[for="upper"] b, label[for="brow-threshold"] b { color: #ff943d; }
 .comparison output { font-size: 22px; font-weight: 700; }
 .comparison .raised { color: var(--accent); }
 #alpha { width: 100%; margin: 0 0 12px; accent-color: var(--accent); }
