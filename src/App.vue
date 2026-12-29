@@ -6,6 +6,7 @@ import { drawGrayscale } from './drawGrayscale'
 import { createMatrixRenderer, useMatrixView } from './formatGrayMatrix'
 import { drawBinary } from './drawBinary'
 import { countGrayValues } from './histogram'
+import { isRisingEdge } from './edgeDetection'
 import { updateBrowState } from './hysteresis'
 import { isBrowRaised } from './browThreshold'
 import { useEma } from './ema'
@@ -77,14 +78,20 @@ const { alpha, latest, previous, sample, clear, limit, points, capacity } = useE
 const browThreshold = ref(5)
 const upper = ref(5)
 const lower = ref(2)
-const entryThreshold = computed(() => step.value === 14 ? upper.value : browThreshold.value)
+const entryThreshold = computed(() => step.value >= 14 ? upper.value : browThreshold.value)
 const raised = ref<boolean | null>(null)
+const jumps = ref(0)
+watch([step, reference], () => { jumps.value = 0 })
 watch([step, latest, entryThreshold, lower], (_, [previousStep]) => {
+  const prior = raised.value
   const value = latest.value?.smooth
-  if (step.value === 14 && value !== undefined) {
-    raised.value = updateBrowState(value, previousStep === 14 && raised.value === true, upper.value, lower.value)
+  if (step.value >= 14 && value !== undefined) {
+    raised.value = updateBrowState(value, previousStep >= 14 && prior === true, upper.value, lower.value)
   } else {
     raised.value = step.value === 13 ? isBrowRaised(value, browThreshold.value) : null
+  }
+  if (step.value === 15 && previousStep === 15 && isRisingEdge(prior, raised.value)) {
+    jumps.value++
   }
 })
 const chartLimit = computed(() => step.value >= 13
@@ -297,7 +304,13 @@ onUnmounted(stop)
             </div>
           </template>
         </div>
-        <div v-if="step >= 12 && !status" class="signal">
+        <div v-if="step === 15 && !status" class="signal jump-demo">
+          <div class="jump-score">上升沿 · 0 → 1 <strong>跳跃 {{ jumps }} 次</strong></div>
+          <div class="ground">
+            <div :key="jumps" class="jumper" :class="{ jumping: jumps > 0 }"></div>
+          </div>
+        </div>
+        <div v-else-if="step >= 12 && !status" class="signal">
           <div class="legend">
             <span v-if="step === 12">原始位移</span>
             <span v-else>┄ {{ step === 14 ? '进入' : '阈值' }} {{ entryThreshold }} px</span>
@@ -393,13 +406,17 @@ onUnmounted(stop)
                 <label class="label" for="lower">退出阈值 ≤ <b class="release">{{ lower }} px</b></label>
                 <input id="lower" type="range" min="0" :max="upper - 1" v-model.number="lower">
               </template>
+              <template v-else-if="step === 15">
+                <div class="label">进入 / 退出阈值 <code>{{ upper }} / {{ lower }} px</code></div>
+                <code>上次为 0 且这次为 1 → 跳跃</code>
+              </template>
               <template v-else>
                 <label class="label" for="brow-threshold">抬眉阈值 <b>{{ browThreshold }} px</b></label>
                 <input id="brow-threshold" type="range" min="1" max="30" v-model.number="browThreshold">
               </template>
               <div class="label">平滑位移 <code>{{ latest?.smooth.toFixed(2) ?? '—' }} px</code></div>
               <div class="label">当前状态
-                <output :class="{ raised }">{{ raised === null ? '—' : raised ? '抬眉' : '未抬眉' }}</output>
+                <output :class="{ raised }"><template v-if="step === 15 && raised !== null">{{ raised ? 1 : 0 }} · </template>{{ raised === null ? '—' : raised ? '抬眉' : '未抬眉' }}</output>
               </div>
             </template>
             <template v-else>
@@ -576,15 +593,25 @@ canvas { image-rendering: pixelated; }
 .modes [aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
 .stage:has(:is(.step-8, .step-9)) { min-height: 360px; }
 :is(.step-8, .step-9) { width: min(94cqw, 90cqh); margin-bottom: 26cqh; }
-:is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14) .original { opacity: 1; }
-:is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14) .channel, :is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14) .gray, :is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14) .matrix { display: none; }
-:is(.step-11, .step-12, .step-13, .step-14) .roi-box { box-shadow: none; }
-:is(.step-11, .step-12, .step-13, .step-14) .eye-box { border-color: #8abaff; }
-:is(.step-11, .step-12, .step-13, .step-14) .eye-box .brow-line { background: #8abaff; }
-:is(.step-11, .step-12, .step-13, .step-14) .distance { pointer-events: none; }
-.stage:has(.step-12, .step-13, .step-14) { min-height: 440px; }
-.step-12, .step-13, .step-14 { width: min(94cqw, 84cqh); margin-bottom: 34cqh; }
+:is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14, .step-15) .original { opacity: 1; }
+:is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14, .step-15) .channel, :is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14, .step-15) .gray, :is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14, .step-15) .matrix { display: none; }
+:is(.step-11, .step-12, .step-13, .step-14, .step-15) .roi-box { box-shadow: none; }
+:is(.step-11, .step-12, .step-13, .step-14, .step-15) .eye-box { border-color: #8abaff; }
+:is(.step-11, .step-12, .step-13, .step-14, .step-15) .eye-box .brow-line { background: #8abaff; }
+:is(.step-11, .step-12, .step-13, .step-14, .step-15) .distance { pointer-events: none; }
+.stage:has(.step-12, .step-13, .step-14, .step-15) { min-height: 440px; }
+.step-12, .step-13, .step-14, .step-15 { width: min(94cqw, 84cqh); margin-bottom: 34cqh; }
 .signal { position: absolute; bottom: 2%; width: 92%; font-size: 12px; color: #a8babc; text-align: right; }
+.jump-score { display: flex; justify-content: space-between; font-size: 15px; }
+.ground { height: 22cqh; margin-bottom: 2cqh; border-bottom: 2px solid #59706e; display: flex; justify-content: center; align-items: end; }
+.jumper { width: 8cqh; aspect-ratio: 1; border-radius: 22%; background: var(--accent); position: relative; }
+.jumper::before { content: ''; position: absolute; top: 31%; left: 36%; width: 9%; height: 19%; background: #0b1012; box-shadow: 2.3cqh 0 #0b1012; }
+.jumping { animation: jump-once .58s; }
+@keyframes jump-once {
+  0% { transform: translateY(0); animation-timing-function: ease-out; }
+  50% { transform: translateY(-13cqh); animation-timing-function: ease-in; }
+  100% { transform: translateY(0); }
+}
 .legend { display: flex; gap: clamp(4px, 1cqw, 14px); flex-wrap: wrap; margin-bottom: 12px; }
 .legend span { color: #ff943d; }
 .chart { position: relative; margin: 0 0 10px 38px; height: 18cqh; border: 1px solid var(--line); }
