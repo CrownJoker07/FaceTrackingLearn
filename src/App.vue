@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
 
 const video = useTemplateRef('video')
+const color = useTemplateRef('color')
 const canvas = useTemplateRef('canvas')
 const status = ref('请允许浏览器访问摄像头。')
 let stream: MediaStream | undefined
@@ -22,13 +23,13 @@ onMounted(async () => {
 
     const target = canvas.value
     if (!target) return
-    target.width = source.videoWidth
-    target.height = source.videoHeight
+    const colorCtx = color.value!.getContext('2d')!
     const ctx = target.getContext('2d', { willReadFrequently: true })!
     status.value = ''
 
     const drawFrame = () => {
-      ctx.drawImage(source, 0, 0)
+      ctx.drawImage(source, 0, 0, target.width, target.height)
+      colorCtx.drawImage(target, 0, 0)
       const frame = ctx.getImageData(0, 0, target.width, target.height)
       const { data } = frame
       for (let i = 0; i < data.length; i += 4) {
@@ -54,11 +55,12 @@ onUnmounted(stop)
     <section>
       <figure>
         <figcaption>原始彩色画面</figcaption>
-        <video ref="video" autoplay muted playsinline></video>
+        <video ref="video" hidden autoplay muted playsinline></video>
+        <canvas ref="color" width="64" height="48"></canvas>
       </figure>
       <figure>
         <figcaption>手写灰度画面</figcaption>
-        <canvas ref="canvas"></canvas>
+        <canvas ref="canvas" width="64" height="48"></canvas>
       </figure>
     </section>
     <p v-if="status" role="status">{{ status }}</p>
