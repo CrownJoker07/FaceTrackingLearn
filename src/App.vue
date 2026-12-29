@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef } from 'vue'
 import { startCamera, drawCameraFrame } from './camera'
 import { drawChannels } from './drawChannels'
 import { drawGrayscale } from './drawGrayscale'
 import { createMatrixRenderer, useMatrixView } from './formatGrayMatrix'
 import { drawBinary } from './drawBinary'
+import { countGrayValues } from './histogram'
+import GrayHistogram from './GrayHistogram.vue'
 
 import { lessons } from './lessons'
 import GoalDemo from './GoalDemo.vue'
@@ -21,6 +23,8 @@ const grayscale = useTemplateRef('grayscale')
 const matrix = useTemplateRef('matrix')
 const binary = useTemplateRef('binary')
 const threshold = ref(100)
+const counts = shallowRef(new Uint32Array(256))
+const darkCount = computed(() => counts.value.subarray(0, threshold.value).reduce((sum, n) => sum + n, 0))
 const step = ref(0)
 const lesson = computed(() => lessons[step.value])
 const detail = useTemplateRef('detail')
@@ -89,6 +93,7 @@ onMounted(async () => {
         }
         if (step.value === 4) drawGrayMatrix(frame, view)
         if (step.value === 5) drawBinary(frame, binaryCtx, threshold.value)
+        if (step.value === 6) counts.value = countGrayValues(frame)
       }
     }
     update()
@@ -146,6 +151,9 @@ onUnmounted(stop)
           <template v-if="step === 5">
             <PixelAxes v-for="n in 3" :key="n" :x="0" :y="0" :style="{ gridColumn: n, gridRow: 2 }" />
             <span>原始画面</span><span>灰度图</span><span>二值图</span>
+          </template>
+          <GrayHistogram v-if="step === 6" :counts="counts" :threshold="threshold" />
+          <template v-if="step === 5 || step === 6">
             <div class="threshold">
               <label for="threshold">阈值 <strong>{{ threshold }}</strong></label>
               <div class="slider">
@@ -166,7 +174,12 @@ onUnmounted(stop)
           <h2>{{ lesson.title }}</h2>
           <p>{{ lesson.why }}</p>
           <p class="action">{{ lesson.action }}</p>
-          <div v-if="pixel.length && step > 0" class="sample">
+          <div v-if="step === 6 && !status" class="sample">
+            <div class="label">橙线左侧 · 灰度 &lt; {{ threshold }}</div>
+            <strong>{{ darkCount.toLocaleString() }} 个像素</strong>
+            <p>这些像素在二值图中显示为黑色。</p>
+          </div>
+          <div v-else-if="pixel.length && step > 0" class="sample">
             <div class="label">{{ step === 4 ? '视野中心' : '采样像素' }} <code>({{ column }}, {{ row }})</code></div>
             <code v-if="step === 1">第 {{ row + 1 }} 行 · 第 {{ column + 1 }} 列</code>
             <div v-else-if="step === 2" class="values">
@@ -255,6 +268,18 @@ canvas { image-rendering: pixelated; }
 .step-5 > span { grid-row: 1; }
 .step-5 .axes { position: relative; inset: auto; font-size: clamp(9px, 1.2cqw, 12px); }
 .step-5 .matrix, .step-5 .channel { display: none; }
+.step-6 { width: 94cqw; aspect-ratio: auto; text-align: center; }
+.step-6 .original, .step-6 .channel, .step-6 .matrix { display: none; }
+.step-6 .gray {
+  position: static;
+  display: block;
+  opacity: 1;
+  width: min(100%, 64cqh, calc(133cqh - 285px));
+  height: auto;
+  margin: 0 auto 12px;
+}
+.step-6 .slider { margin-inline: 30px 0; }
+.step-6 .slider input { accent-color: #ffbe70; }
 .threshold { grid-column: 1 / -1; margin-top: 12px; }
 .slider { display: flex; align-items: center; gap: 12px; margin-top: 8px; font: 14px monospace; }
 .slider input { flex: 1; min-width: 0; accent-color: var(--accent); cursor: pointer; }
@@ -301,6 +326,8 @@ p { color: #b4c2c5; line-height: 1.8; margin: 0; }
   section { grid-template-columns: minmax(0, 1fr); margin: 12px 0; }
   .stage { height: min(71vw, 48dvh); }
   .stage:has(.step-5) { min-height: 220px; }
+  .stage:has(.step-6) { min-height: 420px; }
+  nav { grid-auto-columns: minmax(0, 1fr); }
   aside { padding: 16px; gap: 16px; }
   .sample { margin-top: 14px; padding-top: 12px; }
 }
