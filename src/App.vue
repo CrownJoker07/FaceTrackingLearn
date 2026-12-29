@@ -7,6 +7,8 @@ import { createMatrixRenderer, useMatrixView } from './formatGrayMatrix'
 import { drawBinary } from './drawBinary'
 import { countGrayValues } from './histogram'
 import GrayHistogram from './GrayHistogram.vue'
+import { otsu } from './otsu'
+import VarianceCurve from './VarianceCurve.vue'
 
 import { lessons } from './lessons'
 import GoalDemo from './GoalDemo.vue'
@@ -26,6 +28,11 @@ const threshold = ref(100)
 const counts = shallowRef(new Uint32Array(256))
 const darkCount = computed(() => counts.value.subarray(0, threshold.value).reduce((sum, n) => sum + n, 0))
 const step = ref(0)
+const automatic = ref(true)
+const result = computed(() => otsu(counts.value))
+const activeThreshold = computed(() =>
+  step.value === 7 && automatic.value ? result.value.threshold ?? 0 : threshold.value
+)
 const lesson = computed(() => lessons[step.value])
 const detail = useTemplateRef('detail')
 const point = ref({ x: 320, y: 240 })
@@ -93,7 +100,8 @@ onMounted(async () => {
         }
         if (step.value === 4) drawGrayMatrix(frame, view)
         if (step.value === 5) drawBinary(frame, binaryCtx, threshold.value)
-        if (step.value === 6) counts.value = countGrayValues(frame)
+        if (step.value === 6 || step.value === 7) counts.value = countGrayValues(frame)
+        if (step.value === 7) drawBinary(frame, binaryCtx, activeThreshold.value)
       }
     }
     update()
@@ -147,12 +155,16 @@ onUnmounted(stop)
               width: view.zoom / width * 100 + '%',
               height: view.zoom / height * 100 + '%'
             } : undefined"></div>
-          <canvas v-show="step === 5" class="binary" ref="binary" :width="width" :height="height"></canvas>
+          <canvas v-show="step === 5 || step === 7" class="binary" ref="binary" :width="width" :height="height"></canvas>
           <template v-if="step === 5">
             <PixelAxes v-for="n in 3" :key="n" :x="0" :y="0" :style="{ gridColumn: n, gridRow: 2 }" />
             <span>原始画面</span><span>灰度图</span><span>二值图</span>
           </template>
-          <GrayHistogram v-if="step === 6" :counts="counts" :threshold="threshold" />
+          <template v-if="step === 7">
+            <span>灰度图</span><span>二值图</span>
+          </template>
+          <GrayHistogram v-if="step >= 6" :counts="counts" :threshold="activeThreshold" />
+          <VarianceCurve v-if="step === 7" :scores="result.scores" :best="result.threshold" :threshold="activeThreshold" />
           <template v-if="step === 5 || step === 6">
             <div class="threshold">
               <label for="threshold">阈值 <strong>{{ threshold }}</strong></label>
@@ -174,7 +186,20 @@ onUnmounted(stop)
           <h2>{{ lesson.title }}</h2>
           <p>{{ lesson.why }}</p>
           <p class="action">{{ lesson.action }}</p>
-          <div v-if="step === 6 && !status" class="sample">
+          <div v-if="step === 7 && !status" class="sample">
+            <div class="modes">
+              <button :aria-pressed="automatic" @click="automatic = true">自动 {{ result.threshold ?? '—' }}</button>
+              <button :aria-pressed="!automatic" @click="automatic = false">手动 {{ threshold }}</button>
+            </div>
+            <div v-if="!automatic" class="slider">
+              0
+              <input aria-label="手动阈值" v-model.number="threshold" type="range" min="0" max="255">
+              255
+            </div>
+            <p v-if="automatic && result.threshold === null">整帧只有一种灰度，暂时全部显示为白色。</p>
+            <p v-else>橙线左侧变黑，右侧变白。当前类间方差为 {{ result.scores[activeThreshold].toFixed(1) }}。</p>
+          </div>
+          <div v-else-if="step === 6 && !status" class="sample">
             <div class="label">橙线左侧 · 灰度 &lt; {{ threshold }}</div>
             <strong>{{ darkCount.toLocaleString() }} 个像素</strong>
             <p>这些像素在二值图中显示为黑色。</p>
@@ -280,6 +305,23 @@ canvas { image-rendering: pixelated; }
 }
 .step-6 .slider { margin-inline: 30px 0; }
 .step-6 .slider input { accent-color: #ffbe70; }
+.step-7 { width: 94cqw; aspect-ratio: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; text-align: center; font-size: 14px; }
+.step-7 .original, .step-7 .channel, .step-7 .matrix { display: none; }
+.step-7 > span { grid-row: 1; }
+.step-7 .gray, .step-7 .binary {
+  position: static;
+  grid-row: 2;
+  justify-self: center;
+  width: min(100%, 53cqh);
+  height: auto;
+  opacity: 1;
+}
+.step-7 .histogram, .step-7 .variance { grid-column: 1 / -1; }
+.step-7 .plot { height: 15cqh; }
+.modes { display: flex; gap: 8px; margin-bottom: 12px; }
+.modes button { flex: 1; border-radius: 8px; padding: 9px 0; border: 1px solid var(--line); }
+.modes [aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
+.stage:has(.step-7) { min-height: 470px; }
 .threshold { grid-column: 1 / -1; margin-top: 12px; }
 .slider { display: flex; align-items: center; gap: 12px; margin-top: 8px; font: 14px monospace; }
 .slider input { flex: 1; min-width: 0; accent-color: var(--accent); cursor: pointer; }
@@ -327,7 +369,7 @@ p { color: #b4c2c5; line-height: 1.8; margin: 0; }
   .stage { height: min(71vw, 48dvh); }
   .stage:has(.step-5) { min-height: 220px; }
   .stage:has(.step-6) { min-height: 420px; }
-  nav { grid-auto-columns: minmax(0, 1fr); }
+  nav { grid-auto-flow: row; grid-template-columns: repeat(4, 1fr); }
   aside { padding: 16px; gap: 16px; }
   .sample { margin-top: 14px; padding-top: 12px; }
 }
