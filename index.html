@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>摄像头预览</title>
+    <title>实时灰度对比</title>
     <style>
       body {
         margin: 0;
@@ -14,8 +14,11 @@
         color: #eef1f5;
         font: 16px system-ui, sans-serif;
       }
-      main { width: min(92vw, 960px); }
+      main { width: min(92vw, 1440px); }
       h1 { font-size: 20px; }
+      section { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      figure { margin: 0; min-width: 0; }
+      figcaption { margin-bottom: 8px; }
       canvas {
         display: block;
         width: 100%;
@@ -28,15 +31,26 @@
   </head>
   <body>
     <main>
-      <h1>摄像头预览</h1>
+      <h1>实时灰度对比</h1>
       <video hidden muted playsinline></video>
-      <canvas width="640" height="480"></canvas>
+      <section>
+        <figure>
+          <figcaption>原始彩色画面</figcaption>
+          <canvas id="color"></canvas>
+        </figure>
+        <figure>
+          <figcaption>手写灰度画面</figcaption>
+          <canvas id="gray"></canvas>
+        </figure>
+      </section>
       <p role="status">请允许浏览器访问摄像头。</p>
     </main>
 
     <script type="module">
       const video = document.querySelector('video')
-      const canvas = document.querySelector('canvas')
+      const canvas = document.querySelector('#color')
+      const grayCanvas = document.querySelector('#gray')
+      const grayCtx = grayCanvas.getContext('2d')
       const status = document.querySelector('[role="status"]')
       const ctx = canvas.getContext('2d', { willReadFrequently: true })
 
@@ -44,15 +58,27 @@
         ctx.drawImage(video, 0, 0)
         const frame = ctx.getImageData(0, 0, canvas.width, canvas.height)
         // frame.data 中每四个值依次为一个像素的红、绿、蓝和透明度。
-        ctx.putImageData(frame, 0, 0)
+        const data = frame.data
+        for (let y = 0; y < frame.height; y++) {
+          for (let x = 0; x < frame.width; x++) {
+            const index = (y * frame.width + x) * 4
+            const gray = Math.round(
+              0.299 * data[index] + 0.587 * data[index + 1] + 0.114 * data[index + 2]
+            )
+            data[index] = gray
+            data[index + 1] = gray
+            data[index + 2] = gray
+          }
+        }
+        grayCtx.putImageData(frame, 0, 0)
         requestAnimationFrame(drawFrame)
       }
 
       try {
         video.srcObject = await navigator.mediaDevices.getUserMedia({ video: true })
         await video.play()
-        canvas.width = video.videoWidth
-        canvas.height = video.videoHeight
+        canvas.width = grayCanvas.width = video.videoWidth
+        canvas.height = grayCanvas.height = video.videoHeight
         status.hidden = true
         requestAnimationFrame(drawFrame)
       } catch (error) {
