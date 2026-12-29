@@ -73,7 +73,7 @@ onUnmounted(stop)
 </script>
 
 <template>
-  <main>
+  <main :class="{ pixels: showPixels }">
     <header>
       <h1>实时灰度对比</h1>
       <button :disabled="!!status" @click="showPixels = !showPixels">
@@ -107,20 +107,24 @@ onUnmounted(stop)
 <style>
 body { background: #101215; color: #eef1f5; font-family: system-ui, sans-serif; }
 main { width: min(92vw, 1440px); margin: 5vh auto; }
+.pixels { width: 98%; margin: 0 auto; }
+.pixels h1 { margin: 8px 0; }
 h1 { font-size: 20px; }
 header { display: flex; align-items: center; justify-content: space-between; }
 button, select { color: inherit; background: #292d33; border: 1px solid #50555d; border-radius: 6px; padding: 5px 10px; cursor: pointer; }
 figcaption { display: flex; align-items: center; gap: 8px; min-height: 32px; }
 pre {
   margin: 8px 0 0;
-  padding: 12px;
+  padding: 6px;
   background: #202328;
   border-radius: 8px;
-  font: 14px/1.5 ui-monospace, monospace;
-  max-height: 75vh;
+  /* 每行 64 个三位数和 63 个空格，按列宽调整等宽字体。 */
+  font: clamp(4px, 0.62cqw, 12px) ui-monospace, monospace;
+  line-height: clamp(1.3em, 1.6vh, 2em);
+  max-height: calc(100dvh - 120px);
   overflow: auto;
 }
 section { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-figure { margin: 0; min-width: 0; }
+figure { margin: 0; min-width: 0; container-type: inline-size; }
 video, canvas { width: 100%; max-height: 80vh; object-fit: contain; margin-top: 8px; }
 </style>
