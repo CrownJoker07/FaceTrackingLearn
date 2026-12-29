@@ -1,5 +1,7 @@
 export async function startCamera(video: HTMLVideoElement) {
-  const stream = await navigator.mediaDevices.getUserMedia({ video: true })
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: { width: { ideal: 640 }, height: { ideal: 480 } },
+  })
   video.srcObject = stream
   return stream
 }

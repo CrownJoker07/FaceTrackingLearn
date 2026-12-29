@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
+import { computed, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
 import { startCamera, drawCameraFrame } from './camera'
 import { drawChannels } from './drawChannels'
 import { drawGrayscale } from './drawGrayscale'
-import { drawGrayMatrix } from './formatGrayMatrix'
+import { createMatrixRenderer, useMatrixView } from './formatGrayMatrix'
 import { drawBinary } from './drawBinary'
 
 const steps = [
-  { name: '获取图像', title: '从一帧开始', description: '摄像头画面被缩小到 64 × 48。每个方格都是一个像素。试着移动头部，观察中心像素的数值变化。' },
+  { name: '获取图像', title: '从一帧开始', description: '每帧有 640 × 480 个像素。试着移动头部，观察中心像素的数值变化。' },
   { name: '拆解通道', title: '分离红、绿、蓝', description: '同一个像素，分别看它的红、绿、蓝分量。第四张图用明暗表示透明度，白色代表完全不透明。' },
   { name: '灰度化', title: '把颜色变成亮度', description: '将红、绿、蓝分别乘以权重，再求和取整。绿色的权重最大，透明度保持原值。' },
-  { name: '灰度矩阵', title: '用数字看见图像', description: '每个数字对应原来的一格像素。0 是黑色，255 是白色。观察眉毛附近，数值比额头更低吗？' },
+  { name: '灰度矩阵', title: '用数字看见图像', description: '每个数字代表一个像素的灰度值。放大眉毛附近的区域，比较眉毛和额头的数值。' },
   { name: '二值化', title: '用阈值划分黑白', description: '灰度低于阈值的像素变黑，其余变白。拖动滑块，试着让眉毛轮廓更清楚。改变光照后，眼睛、头发和阴影也会被选中吗？' },
 ]
 const channels = ['R', 'G', 'B', 'A']
@@ -28,9 +28,11 @@ const step = ref(0)
 const status = ref('请允许浏览器访问摄像头。')
 const pixel = ref<number[]>([])
 const gray = ref(0)
-const width = 64
-const height = 48
-const center = (height / 2 * width + width / 2) * 4
+const width = 640
+const height = 480
+const { view, zoomAt, startDrag, pan, endDrag, reset } = useMatrixView(width, height)
+const column = computed(() => step.value === 3 ? Math.floor(view.x + width / (2 * view.zoom)) : width / 2)
+const row = computed(() => step.value === 3 ? Math.floor(view.y + height / (2 * view.zoom)) : height / 2)
 let stream: MediaStream | undefined
 let animation: number
 function stop() {
@@ -49,12 +51,13 @@ onMounted(async () => {
     const colorCtx = color.value.getContext('2d', { willReadFrequently: true })!
     const channelContexts = [red, green, blue, alpha].map(canvas => canvas.value!.getContext('2d')!)
     const grayCtx = grayscale.value!.getContext('2d')!
-    const matrixCtx = matrix.value!.getContext('2d')!
+    const drawGrayMatrix = createMatrixRenderer(matrix.value!)
     const binaryCtx = binary.value!.getContext('2d')!
     status.value = ''
 
     function update() {
       const frame = drawCameraFrame(source, colorCtx)
+      const center = (row.value * width + column.value) * 4
       pixel.value = Array.from(frame.data.subarray(center, center + 4))
 
       if (step.value === 1) {
@@ -62,7 +65,7 @@ onMounted(async () => {
       } else if (step.value >= 2) {
         drawGrayscale(frame, grayCtx)
         gray.value = frame.data[center]
-        if (step.value === 3) drawGrayMatrix(frame, matrixCtx)
+        if (step.value === 3) drawGrayMatrix(frame, view)
         if (step.value === 4) drawBinary(frame, binaryCtx, threshold.value)
       }
       animation = requestAnimationFrame(update)
@@ -101,9 +104,16 @@ onUnmounted(stop)
           <div class="channel"><canvas ref="blue" :width="width" :height="height"></canvas><b>B</b></div>
           <div class="channel"><canvas ref="alpha" :width="width" :height="height"></canvas><b>A</b></div>
           <canvas class="gray" ref="grayscale" :width="width" :height="height"></canvas>
-          <canvas class="matrix" ref="matrix" :width="width * 32" :height="height * 32" aria-label="64 列 48 行灰度矩阵"></canvas>
-          <div class="grid"></div>
-          <div v-if="step !== 1 && step !== 4" class="marker"></div>
+          <canvas class="matrix" ref="matrix" :width="width * 3" :height="height * 3"
+            aria-label="640 列 480 行灰度矩阵" @wheel.prevent="zoomAt" @dblclick="reset"
+            @pointerdown="startDrag" @pointermove="pan" @lostpointercapture="endDrag"></canvas>
+          <div v-if="step !== 1 && step !== 4" class="marker"
+            :style="step === 3 ? {
+              left: (column - view.x) * view.zoom / width * 100 + '%',
+              top: (row - view.y) * view.zoom / height * 100 + '%',
+              width: view.zoom / width * 100 + '%',
+              height: view.zoom / height * 100 + '%'
+            } : undefined"></div>
           <canvas v-show="step === 4" class="binary" ref="binary" :width="width" :height="height"></canvas>
           <template v-if="step === 4">
             <span>原始画面</span><span>灰度图</span><span>二值图</span>
@@ -124,7 +134,7 @@ onUnmounted(stop)
           <h2>{{ steps[step].title }}</h2>
           <p>{{ steps[step].description }}</p>
           <div v-if="pixel.length" class="sample">
-            <div class="label">中心像素 <code>(32, 24)</code></div>
+            <div class="label">中心像素 <code>({{ column }}, {{ row }})</code></div>
             <div v-if="step < 2" class="values">
               <div v-for="(name, i) in channels" :key="name">{{ name }}<strong>{{ pixel[i] }}</strong></div>
             </div>
@@ -132,9 +142,12 @@ onUnmounted(stop)
               {{ pixel[0] }} × 0.299 + {{ pixel[1] }} × 0.587<br>
               + {{ pixel[2] }} × 0.114 ≈ <strong>{{ gray }}</strong>
             </code>
-            <code v-else-if="step === 3">matrix[24][32] = <strong>{{ gray }}</strong></code>
+            <code v-else-if="step === 3">matrix[{{ row }}][{{ column }}] = <strong>{{ gray }}</strong></code>
             <code v-else>{{ gray }} {{ gray < threshold ? '&lt;' : '≥' }} {{ threshold }} → <strong>{{ gray < threshold ? '0 黑色' : '255 白色' }}</strong></code>
           </div>
+          <p v-if="step === 3" class="hint">
+            <strong>{{ view.zoom.toFixed(1) }}×</strong>　滚轮缩放 · 拖动平移 · 双击复位
+          </p>
         </article>
         <div class="controls">
           <button aria-label="上一步" :disabled="!!status || step === 0" @click="step--">← 上一步</button>
@@ -169,9 +182,9 @@ section { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 26vw
 .stage { display: grid; place-items: center; height: clamp(400px, calc(100dvh - 192px), 840px); container-type: size; background: radial-gradient(#293237 1px, transparent 1px) 0 0 / 18px 18px, #080c0e; }
 .stage p { padding: 20px; }
 .frame { position: relative; width: min(96cqw, 126cqh); aspect-ratio: 4 / 3; }
-canvas, .channel, .grid { position: absolute; inset: 0; width: 100%; height: 100%; }
+canvas, .channel { position: absolute; inset: 0; width: 100%; height: 100%; }
 canvas { image-rendering: pixelated; }
-.original, .gray, .matrix, .grid, .channel { opacity: 0; transition: opacity .55s, transform .85s cubic-bezier(.22,.75,.2,1); }
+.original, .gray, .matrix, .channel { opacity: 0; transition: opacity .55s, transform .85s cubic-bezier(.22,.75,.2,1); }
 .step-0 .original, .step-1 .channel, .step-2 .gray, .step-3 .matrix { opacity: 1; }
 .channel { transform: scale(.5); }
 .channel b { position: absolute; top: 3%; left: 3%; padding: 6px 14px; background: #080c0ee6; border-radius: 8px; font: bold 28px monospace; }
@@ -181,8 +194,9 @@ canvas { image-rendering: pixelated; }
 .step-1 .channel:nth-child(5) { transform: translate(25.5%, 25.5%) scale(.49); }
 .step-2 .channel { transform: scale(1); }
 .step-2 .gray { transition-delay: .28s; }
-.matrix { image-rendering: auto; background: #090f10; }
-.step-3 .matrix { transition-duration: 1.2s; }
+.matrix { pointer-events: none; image-rendering: auto; background: #090f10; }
+.step-3 .matrix { pointer-events: auto; touch-action: none; cursor: grab; transition-duration: 1.2s; }
+.step-3 .matrix:active { cursor: grabbing; }
 .step-4 {
   width: min(96cqw, calc(400cqh - 420px));
   aspect-ratio: auto;
@@ -199,13 +213,12 @@ canvas { image-rendering: pixelated; }
   opacity: 1;
 }
 .step-4 span { grid-row: 1; }
-.step-4 .matrix, .step-4 .channel, .step-4 .grid { display: none; }
+.step-4 .matrix, .step-4 .channel { display: none; }
 .threshold { grid-column: 1 / -1; margin-top: 12px; }
 .slider { display: flex; align-items: center; gap: 12px; margin-top: 8px; font: 14px monospace; }
 .slider input { flex: 1; min-width: 0; accent-color: var(--accent); cursor: pointer; }
-.grid { background-image: linear-gradient(#101414 1px, transparent 1px), linear-gradient(90deg,#101414 1px, transparent 1px); background-size: calc(100% / 64) calc(100% / 48); }
-.step-0 .grid, .step-2 .grid { opacity: .24; transition-delay: .55s; }
-.marker { position: absolute; top: 50%; left: 50%; width: calc(100% / 64); height: calc(100% / 48); outline: 1px solid var(--accent); box-shadow: 0 0 0 2px #07191999; }
+.hint { margin-top: 16px; font-size: 13px; }
+.marker { pointer-events: none; position: absolute; top: 50%; left: 50%; width: calc(100% / 640); height: calc(100% / 480); outline: 1px solid var(--accent); box-shadow: 0 0 0 2px #07191999; }
 aside { background: #121a1d; padding: clamp(20px, 2.3vw, 38px); display: flex; flex-direction: column; justify-content: space-between; gap: 22px; }
 article { animation: enter .4s ease-out; }
 @keyframes enter { from { opacity: 0; transform: translateY(8px); } }
