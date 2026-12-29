@@ -6,6 +6,7 @@ import { drawGrayscale } from './drawGrayscale'
 import { createMatrixRenderer, useMatrixView } from './formatGrayMatrix'
 import { drawBinary } from './drawBinary'
 import { countGrayValues } from './histogram'
+import { useEma } from './ema'
 import { useRelativeDisplacement } from './relativeDisplacement'
 import { useDisplacement } from './displacement'
 import { drawHorizontalProjection } from './horizontalProjection'
@@ -24,7 +25,7 @@ const color = useTemplateRef('color')
 const red = useTemplateRef('red')
 const green = useTemplateRef('green')
 const blue = useTemplateRef('blue')
-const alpha = useTemplateRef('alpha')
+const alphaCanvas = useTemplateRef('alpha')
 const grayscale = useTemplateRef('grayscale')
 const matrix = useTemplateRef('matrix')
 const binary = useTemplateRef('binary')
@@ -61,7 +62,7 @@ const eyeBox = useRegion(width, height)
 const region = browBox.region
 const eye = eyeBox.region
 const editingEye = ref(false)
-const activeBox = computed(() => step.value === 11 && editingEye.value ? eyeBox : browBox)
+const activeBox = computed(() => step.value >= 11 && editingEye.value ? eyeBox : browBox)
 watch(step, () => { editingEye.value = !!region.value })
 const localThreshold = ref<number | null>(null)
 const projection = useTemplateRef('projection')
@@ -70,6 +71,8 @@ const currentY = computed(() => region.value && browY.value !== null ? region.va
 const { baseline, displacement } = useDisplacement(currentY)
 const eyeY = ref<number | null>(null)
 const { baseline: reference, gap, calibrate, absolute, relative } = useRelativeDisplacement(currentY, eyeY)
+const { alpha, latest, previous, sample, clear, limit, points, capacity } = useEma()
+watch([step, reference], clear)
 watch([region, eye], () => {
   reference.value = null
   eyeY.value = null
@@ -112,7 +115,7 @@ onMounted(async () => {
 
     const colorCtx = color.value.getContext('2d', { willReadFrequently: true })!
     const detailCtx = detail.value!.getContext('2d')!
-    const channelContexts = [red, green, blue, alpha].map(canvas => canvas.value!.getContext('2d')!)
+    const channelContexts = [red, green, blue, alphaCanvas].map(canvas => canvas.value!.getContext('2d')!)
     const grayCtx = grayscale.value!.getContext('2d')!
     const drawGrayMatrix = createMatrixRenderer(matrix.value!)
     const plotCtx = projection.value!.getContext('2d')!
@@ -127,7 +130,7 @@ onMounted(async () => {
       if (step.value === 0) return
       const frame = drawCameraFrame(source, colorCtx)
       if (step.value >= 8) {
-        if (step.value === 11 && eye.value) {
+        if (step.value >= 11 && eye.value) {
           const { binaryFrame } = drawRegion(colorCtx, eye.value, roiColorCtx, roiGrayCtx, roiBinaryCtx)
           const localY = drawHorizontalProjection(binaryFrame, plotCtx)
           eyeY.value = localY === null ? null : eye.value.y + localY
@@ -145,6 +148,7 @@ onMounted(async () => {
             }
           }
         }
+        if (step.value === 12) sample(relative.value)
         return
       }
       const center = (row.value * width + column.value) * 4
@@ -228,14 +232,14 @@ onUnmounted(stop)
           </template>
           <div v-if="step >= 8" class="roi-surface" @pointerdown="activeBox.begin($event)" @pointermove="activeBox.select($event)"
             @pointerup="activeBox.select($event)" @lostpointercapture="activeBox.end()">
-            <div v-if="step === 11 && eye" class="roi-box eye-box" :style="{
+            <div v-if="step >= 11 && eye" class="roi-box eye-box" :style="{
               left: eye.x / width * 100 + '%', top: eye.y / height * 100 + '%',
               width: eye.width / width * 100 + '%', height: eye.height / height * 100 + '%',
             }">
               <div v-if="eyeY !== null" class="brow-line"
                 :style="{ top: (eyeY - eye.y + 0.5) / eye.height * 100 + '%' }"></div>
             </div>
-            <div v-if="step === 11 && gap !== null && currentY !== null && eyeY !== null && region" class="distance"
+            <div v-if="step >= 11 && gap !== null && currentY !== null && eyeY !== null && region" class="distance"
               :style="{ left: (region.x + region.width / 2) / width * 100 + '%',
                 top: (Math.min(currentY, eyeY) + 0.5) / height * 100 + '%', height: Math.abs(gap) / height * 100 + '%' }"></div>
             <div v-if="region" class="roi-box" :style="{
@@ -271,6 +275,17 @@ onUnmounted(stop)
               </div>
             </div>
           </template>
+        </div>
+        <div v-if="step === 12 && !status" class="signal">
+          <div class="legend"><span>原始位移</span><strong>EMA 平滑位移</strong>位移 (px)</div>
+          <div class="chart">
+            <span>+{{ limit }}</span><span>0</span><span>−{{ limit }}</span>
+            <svg :viewBox="'0 0 ' + (capacity - 1) + ' 100'" preserveAspectRatio="none" aria-label="相对位移平滑前后对比">
+              <polyline :points="points('raw')" stroke="#ff943d" />
+              <polyline :points="points('smooth')" stroke="var(--accent)" />
+            </svg>
+          </div>
+          最近 {{ capacity }} 次采样 →
         </div>
         <div v-show="step === 1 && !status" class="detail">
           <canvas ref="detail" width="11" height="11" aria-label="采样点周围的 11 × 11 像素"></canvas>
@@ -323,7 +338,7 @@ onUnmounted(stop)
             <strong>{{ darkCount.toLocaleString() }} 个像素</strong>
             <p>这些像素在二值图中显示为黑色。</p>
           </div>
-          <div v-else-if="step === 11 && !status" class="sample comparison">
+          <div v-else-if="step >= 11 && !status" class="sample comparison">
             <div class="modes">
               <button :aria-pressed="!editingEye" @click="editingEye = false">框选眉毛</button>
               <button :aria-pressed="editingEye" @click="editingEye = true">框选眼睛</button>
@@ -333,11 +348,26 @@ onUnmounted(stop)
             </div>
             <p v-if="!region || !eye">请选择目标，再在画面上拖框。</p>
             <p v-else-if="gap === null">未找到{{ currentY === null ? '眉毛' : '眼睛' }}暗像素，请检查选框。</p>
-            <div class="label">眉毛 y / 眼睛 y <code>{{ currentY?.toFixed(1) ?? '—' }} / {{ eyeY?.toFixed(1) ?? '—' }}</code></div>
-            <div class="label">基准间距 <code>{{ reference?.gap.toFixed(1) ?? '—' }} px</code></div>
-            <div class="label">当前间距 <code>{{ gap?.toFixed(1) ?? '—' }} px</code></div>
-            <div class="label">绝对位移 <code>{{ absolute?.toFixed(1) ?? '—' }} px</code></div>
-            <div class="label">相对位移 <strong>{{ relative?.toFixed(1) ?? '—' }} px</strong></div>
+            <template v-if="step === 11">
+              <div class="label">眉毛 y / 眼睛 y <code>{{ currentY?.toFixed(1) ?? '—' }} / {{ eyeY?.toFixed(1) ?? '—' }}</code></div>
+              <div class="label">基准间距 <code>{{ reference?.gap.toFixed(1) ?? '—' }} px</code></div>
+              <div class="label">当前间距 <code>{{ gap?.toFixed(1) ?? '—' }} px</code></div>
+              <div class="label">绝对位移 <code>{{ absolute?.toFixed(1) ?? '—' }} px</code></div>
+              <div class="label">相对位移 <strong>{{ relative?.toFixed(1) ?? '—' }} px</strong></div>
+            </template>
+            <template v-else>
+              <p v-if="gap !== null && !reference">放松眉毛，校准后开始采样。</p>
+              <label class="label" for="alpha">平滑系数 α <strong>{{ alpha.toFixed(1) }}</strong></label>
+              <input id="alpha" type="range" min="0.1" max="1" step="0.1" v-model.number="alpha">
+              <div class="label">原始位移 <code>{{ latest?.raw.toFixed(2) ?? '—' }} px</code></div>
+              <div class="label">平滑位移 <strong>{{ latest?.smooth.toFixed(2) ?? '—' }} px</strong></div>
+              <code>Sₜ = α × xₜ + (1 − α) × Sₜ₋₁</code>
+              <p v-if="latest && previous" class="calculation">
+                {{ alpha.toFixed(1) }} × ({{ latest.raw.toFixed(2) }}) +
+                {{ (1 - alpha).toFixed(1) }} × ({{ previous.smooth.toFixed(2) }})
+                ≈ {{ latest.smooth.toFixed(2) }}
+              </p>
+            </template>
           </div>
           <div v-else-if="step === 10 && !status" class="sample">
             <div class="modes">
@@ -499,12 +529,26 @@ canvas { image-rendering: pixelated; }
 .modes [aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
 .stage:has(:is(.step-8, .step-9)) { min-height: 360px; }
 :is(.step-8, .step-9) { width: min(94cqw, 90cqh); margin-bottom: 26cqh; }
-:is(.step-8, .step-9, .step-10, .step-11) .original { opacity: 1; }
-:is(.step-8, .step-9, .step-10, .step-11) .channel, :is(.step-8, .step-9, .step-10, .step-11) .gray, :is(.step-8, .step-9, .step-10, .step-11) .matrix { display: none; }
-.step-11 .roi-box { box-shadow: none; }
-.step-11 .eye-box { border-color: #8abaff; }
-.step-11 .eye-box .brow-line { background: #8abaff; }
-.step-11 .distance { pointer-events: none; }
+:is(.step-8, .step-9, .step-10, .step-11, .step-12) .original { opacity: 1; }
+:is(.step-8, .step-9, .step-10, .step-11, .step-12) .channel, :is(.step-8, .step-9, .step-10, .step-11, .step-12) .gray, :is(.step-8, .step-9, .step-10, .step-11, .step-12) .matrix { display: none; }
+:is(.step-11, .step-12) .roi-box { box-shadow: none; }
+:is(.step-11, .step-12) .eye-box { border-color: #8abaff; }
+:is(.step-11, .step-12) .eye-box .brow-line { background: #8abaff; }
+:is(.step-11, .step-12) .distance { pointer-events: none; }
+.stage:has(.step-12) { min-height: 440px; }
+.step-12 { width: min(94cqw, 84cqh); margin-bottom: 34cqh; }
+.signal { position: absolute; bottom: 2%; width: 92%; font-size: 12px; color: #a8babc; text-align: right; }
+.legend { display: flex; gap: 14px; margin-bottom: 12px; }
+.legend span { color: #ff943d; }
+.chart { position: relative; margin: 0 0 10px 38px; height: 18cqh; border: 1px solid var(--line); }
+.chart::before { content: ''; position: absolute; inset: 50% 0 auto; border-top: 1px dashed #536367; }
+.chart span { position: absolute; right: calc(100% + 6px); top: 0; transform: translateY(-50%); }
+.chart span:nth-child(2) { top: 50%; }
+.chart span:nth-child(3) { top: 100%; }
+.chart svg { position: relative; width: 100%; height: 100%; overflow: visible; }
+.chart polyline { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+#alpha { width: 100%; margin: 0 0 12px; accent-color: var(--accent); }
+.comparison .calculation { margin: 6px 0; font-size: 13px; }
 .sample.comparison { margin-top: 12px; padding-top: 12px; }
 .comparison .label { margin-bottom: 8px; }
 .baseline { position: absolute; width: 100%; border-top: 2px dashed var(--accent); transform: translateY(-50%); }
