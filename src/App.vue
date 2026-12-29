@@ -6,6 +6,7 @@ import { drawGrayscale } from './drawGrayscale'
 import { createMatrixRenderer, useMatrixView } from './formatGrayMatrix'
 import { drawBinary } from './drawBinary'
 import { countGrayValues } from './histogram'
+import { isBrowRaised } from './browThreshold'
 import { useEma } from './ema'
 import { useRelativeDisplacement } from './relativeDisplacement'
 import { useDisplacement } from './displacement'
@@ -72,7 +73,15 @@ const { baseline, displacement } = useDisplacement(currentY)
 const eyeY = ref<number | null>(null)
 const { baseline: reference, gap, calibrate, absolute, relative } = useRelativeDisplacement(currentY, eyeY)
 const { alpha, latest, previous, sample, clear, limit, points, capacity } = useEma()
-watch([step, reference], clear)
+const browThreshold = ref(5)
+const raised = computed(() => isBrowRaised(latest.value?.smooth, browThreshold.value))
+const chartLimit = computed(() => step.value === 13
+  ? Math.max(limit.value, Math.ceil((browThreshold.value + 1) / 5) * 5)
+  : limit.value)
+watch(reference, clear)
+watch(step, () => {
+  if (step.value < 12) clear()
+})
 watch([region, eye], () => {
   reference.value = null
   eyeY.value = null
@@ -148,7 +157,7 @@ onMounted(async () => {
             }
           }
         }
-        if (step.value === 12) sample(relative.value)
+        if (step.value >= 12) sample(relative.value)
         return
       }
       const center = (row.value * width + column.value) * 4
@@ -276,13 +285,15 @@ onUnmounted(stop)
             </div>
           </template>
         </div>
-        <div v-if="step === 12 && !status" class="signal">
-          <div class="legend"><span>原始位移</span><strong>EMA 平滑位移</strong>位移 (px)</div>
+        <div v-if="step >= 12 && !status" class="signal">
+          <div class="legend"><span v-if="step === 12">原始位移</span><span v-else>┄ 阈值 {{ browThreshold }} px</span><strong>EMA 平滑位移</strong>位移 (px)</div>
           <div class="chart">
-            <span>+{{ limit }}</span><span>0</span><span>−{{ limit }}</span>
-            <svg :viewBox="'0 0 ' + (capacity - 1) + ' 100'" preserveAspectRatio="none" aria-label="相对位移平滑前后对比">
-              <polyline :points="points('raw')" stroke="#ff943d" />
-              <polyline :points="points('smooth')" stroke="var(--accent)" />
+            <span>+{{ chartLimit }}</span><span>0</span><span>−{{ chartLimit }}</span>
+            <svg :viewBox="'0 0 ' + (capacity - 1) + ' 100'" preserveAspectRatio="none" aria-label="眉毛位移曲线">
+              <line v-if="step === 13" x1="0" x2="100%" :y1="50 - browThreshold / chartLimit * 50"
+                :y2="50 - browThreshold / chartLimit * 50" stroke="#ff943d" stroke-dasharray="6 4" vector-effect="non-scaling-stroke" />
+              <polyline v-else :points="points('raw', chartLimit)" stroke="#ff943d" />
+              <polyline :points="points('smooth', chartLimit)" stroke="var(--accent)" />
             </svg>
           </div>
           最近 {{ capacity }} 次采样 →
@@ -354,6 +365,15 @@ onUnmounted(stop)
               <div class="label">当前间距 <code>{{ gap?.toFixed(1) ?? '—' }} px</code></div>
               <div class="label">绝对位移 <code>{{ absolute?.toFixed(1) ?? '—' }} px</code></div>
               <div class="label">相对位移 <strong>{{ relative?.toFixed(1) ?? '—' }} px</strong></div>
+            </template>
+            <template v-else-if="step === 13">
+              <p v-if="gap !== null && !reference">放松眉毛，校准后开始判定。</p>
+              <label class="label" for="brow-threshold">抬眉阈值 <b>{{ browThreshold }} px</b></label>
+              <input id="brow-threshold" type="range" min="1" max="30" v-model.number="browThreshold">
+              <div class="label">平滑位移 <code>{{ latest?.smooth.toFixed(2) ?? '—' }} px</code></div>
+              <div class="label">当前状态
+                <output :class="{ raised }">{{ raised === null ? '—' : raised ? '抬眉' : '未抬眉' }}</output>
+              </div>
             </template>
             <template v-else>
               <p v-if="gap !== null && !reference">放松眉毛，校准后开始采样。</p>
@@ -529,14 +549,14 @@ canvas { image-rendering: pixelated; }
 .modes [aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
 .stage:has(:is(.step-8, .step-9)) { min-height: 360px; }
 :is(.step-8, .step-9) { width: min(94cqw, 90cqh); margin-bottom: 26cqh; }
-:is(.step-8, .step-9, .step-10, .step-11, .step-12) .original { opacity: 1; }
-:is(.step-8, .step-9, .step-10, .step-11, .step-12) .channel, :is(.step-8, .step-9, .step-10, .step-11, .step-12) .gray, :is(.step-8, .step-9, .step-10, .step-11, .step-12) .matrix { display: none; }
-:is(.step-11, .step-12) .roi-box { box-shadow: none; }
-:is(.step-11, .step-12) .eye-box { border-color: #8abaff; }
-:is(.step-11, .step-12) .eye-box .brow-line { background: #8abaff; }
-:is(.step-11, .step-12) .distance { pointer-events: none; }
-.stage:has(.step-12) { min-height: 440px; }
-.step-12 { width: min(94cqw, 84cqh); margin-bottom: 34cqh; }
+:is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13) .original { opacity: 1; }
+:is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13) .channel, :is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13) .gray, :is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13) .matrix { display: none; }
+:is(.step-11, .step-12, .step-13) .roi-box { box-shadow: none; }
+:is(.step-11, .step-12, .step-13) .eye-box { border-color: #8abaff; }
+:is(.step-11, .step-12, .step-13) .eye-box .brow-line { background: #8abaff; }
+:is(.step-11, .step-12, .step-13) .distance { pointer-events: none; }
+.stage:has(.step-12, .step-13) { min-height: 440px; }
+.step-12, .step-13 { width: min(94cqw, 84cqh); margin-bottom: 34cqh; }
 .signal { position: absolute; bottom: 2%; width: 92%; font-size: 12px; color: #a8babc; text-align: right; }
 .legend { display: flex; gap: 14px; margin-bottom: 12px; }
 .legend span { color: #ff943d; }
@@ -547,6 +567,10 @@ canvas { image-rendering: pixelated; }
 .chart span:nth-child(3) { top: 100%; }
 .chart svg { position: relative; width: 100%; height: 100%; overflow: visible; }
 .chart polyline { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+#brow-threshold { width: 100%; margin: 0 0 12px; accent-color: #ff943d; }
+label[for="brow-threshold"] b { color: #ff943d; }
+.comparison output { font-size: 22px; font-weight: 700; }
+.comparison .raised { color: var(--accent); }
 #alpha { width: 100%; margin: 0 0 12px; accent-color: var(--accent); }
 .comparison .calculation { margin: 6px 0; font-size: 13px; }
 .sample.comparison { margin-top: 12px; padding-top: 12px; }

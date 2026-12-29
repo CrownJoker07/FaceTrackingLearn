@@ -25,10 +25,10 @@ export function useEma() {
       Math.max(max, Math.abs(point.raw), Math.abs(point.smooth)), 0)
     return Math.max(5, Math.ceil(peak / 5) * 5)
   })
-  function points(key: 'raw' | 'smooth') {
+  function points(key: 'raw' | 'smooth', scale: number) {
     return history.value.map((point, i) => {
       const x = capacity - history.value.length + i
-      const y = 50 - point[key] / limit.value * 50
+      const y = 50 - point[key] / scale * 50
       return x + ',' + y
     }).join(' ')
   }
