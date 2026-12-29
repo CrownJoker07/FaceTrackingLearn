@@ -8,6 +8,7 @@ import { drawBinary } from './drawBinary'
 
 import { lessons } from './lessons'
 import GoalDemo from './GoalDemo.vue'
+import PixelAxes from './PixelAxes.vue'
 
 const channels = ['R', 'G', 'B', 'A']
 const video = useTemplateRef('video')
@@ -120,14 +121,16 @@ onUnmounted(stop)
         <p v-else-if="status" role="status">{{ status }}</p>
         <div class="frame" :style="{ '--x': (column + 0.5) / width * 100 + '%', '--y': (row + 0.5) / height * 100 + '%' }" :class="'step-' + step" v-show="step > 0 && !status">
           <canvas class="original" @click="pickPixel" ref="color" :width="width" :height="height"></canvas>
-          <div class="channel"><canvas ref="red" :width="width" :height="height"></canvas><b>R</b></div>
-          <div class="channel"><canvas ref="green" :width="width" :height="height"></canvas><b>G</b></div>
-          <div class="channel"><canvas ref="blue" :width="width" :height="height"></canvas><b>B</b></div>
-          <div class="channel"><canvas ref="alpha" :width="width" :height="height"></canvas><b>A</b></div>
+          <div class="channel"><canvas ref="red" :width="width" :height="height"></canvas><b>R</b><PixelAxes :x="0" :y="0" /></div>
+          <div class="channel"><canvas ref="green" :width="width" :height="height"></canvas><b>G</b><PixelAxes :x="0" :y="0" /></div>
+          <div class="channel"><canvas ref="blue" :width="width" :height="height"></canvas><b>B</b><PixelAxes :x="0" :y="0" /></div>
+          <div class="channel"><canvas ref="alpha" :width="width" :height="height"></canvas><b>A</b><PixelAxes :x="0" :y="0" /></div>
           <canvas class="gray" @click="pickPixel" ref="grayscale" :width="width" :height="height"></canvas>
           <canvas class="matrix" ref="matrix" :width="width * 3" :height="height * 3"
             aria-label="640 列 480 行灰度矩阵" @wheel.prevent="zoomAt" @dblclick="reset"
             @pointerdown="startDrag" @pointermove="pan" @lostpointercapture="endDrag"></canvas>
+          <PixelAxes v-if="step === 1 || step === 3" :x="0" :y="0" />
+          <PixelAxes v-if="step === 4" :x="view.x" :y="view.y" />
           <template v-if="step === 3">
             <div v-for="(sample, i) in samples" :key="i" class="sample-point"
               :style="{ left: (sample.x + 0.5) / width * 100 + '%', top: (sample.y + 0.5) / height * 100 + '%' }">{{ i + 1 }}</div>
@@ -141,6 +144,7 @@ onUnmounted(stop)
             } : undefined"></div>
           <canvas v-show="step === 5" class="binary" ref="binary" :width="width" :height="height"></canvas>
           <template v-if="step === 5">
+            <PixelAxes v-for="n in 3" :key="n" :x="0" :y="0" :style="{ gridColumn: n, gridRow: 2 }" />
             <span>原始画面</span><span>灰度图</span><span>二值图</span>
             <div class="threshold">
               <label for="threshold">阈值 <strong>{{ threshold }}</strong></label>
@@ -219,7 +223,8 @@ canvas { image-rendering: pixelated; }
 .original, .gray, .matrix, .channel { opacity: 0; transition: opacity .55s, transform .85s cubic-bezier(.22,.75,.2,1); }
 .step-1 .original, .step-2 .channel, .step-3 .gray, .step-4 .matrix { opacity: 1; }
 .channel { transform: scale(.5); }
-.channel b { position: absolute; top: 3%; left: 3%; padding: 6px 14px; background: #080c0ee6; border-radius: 8px; font: bold 28px monospace; }
+.channel .axes { font-size: 22px; }
+.channel > b { position: absolute; bottom: 3%; right: 3%; padding: 6px 14px; background: #080c0ee6; border-radius: 8px; font: bold 28px monospace; }
 .step-2 .channel:nth-child(2) { transform: translate(-25.5%, -25.5%) scale(.49); }
 .step-2 .channel:nth-child(3) { transform: translate(25.5%, -25.5%) scale(.49); }
 .step-2 .channel:nth-child(4) { transform: translate(-25.5%, 25.5%) scale(.49); }
@@ -244,7 +249,11 @@ canvas { image-rendering: pixelated; }
   grid-row: 2;
   opacity: 1;
 }
-.step-5 span { grid-row: 1; }
+.step-5 .original { grid-column: 1; }
+.step-5 .gray { grid-column: 2; }
+.step-5 .binary { grid-column: 3; }
+.step-5 > span { grid-row: 1; }
+.step-5 .axes { position: relative; inset: auto; font-size: clamp(9px, 1.2cqw, 12px); }
 .step-5 .matrix, .step-5 .channel { display: none; }
 .threshold { grid-column: 1 / -1; margin-top: 12px; }
 .slider { display: flex; align-items: center; gap: 12px; margin-top: 8px; font: 14px monospace; }
