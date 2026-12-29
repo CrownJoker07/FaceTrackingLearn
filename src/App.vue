@@ -102,9 +102,9 @@ onUnmounted(stop)
 </template>
 
 <style>
-body { background: #101215; color: #eef1f5; font-family: system-ui, sans-serif; }
-main { width: min(92vw, 1440px); margin: 5vh auto; }
-h1 { font-size: 20px; }
+body { margin: 4px; background: #101215; color: #eef1f5; font-family: system-ui, sans-serif; }
+header, figcaption { padding: 0 4px; }
+h1 { margin: 6px 0; font-size: 20px; }
 header { display: flex; align-items: center; justify-content: space-between; }
 button, select { color: inherit; background: #292d33; border: 1px solid #50555d; border-radius: 6px; padding: 5px 10px; cursor: pointer; }
 figcaption { display: flex; align-items: center; gap: 8px; min-height: 32px; }
@@ -112,16 +112,16 @@ canvas, pre {
   box-sizing: border-box;
   width: 100%;
   aspect-ratio: 4 / 3;
-  margin: 8px 0 0;
+  display: block;
+  margin: 4px 0 0;
 }
 pre {
-  padding: 1.5cqw 0;
+  padding: 0;
   background: #202328;
-  border-radius: 8px;
   text-align: center;
-  font: max(4px, 0.62cqw) / 1.5cqw ui-monospace, monospace;
+  font: max(4px, 0.645cqw) / 1.5625cqw ui-monospace, monospace;
   overflow: auto;
 }
-section { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+section { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 figure { margin: 0; min-width: 0; container-type: inline-size; }
 </style>
