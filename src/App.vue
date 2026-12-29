@@ -6,13 +6,9 @@ import { drawGrayscale } from './drawGrayscale'
 import { createMatrixRenderer, useMatrixView } from './formatGrayMatrix'
 import { drawBinary } from './drawBinary'
 
-const steps = [
-  { name: '获取图像', title: '从一帧开始', description: '每帧有 640 × 480 个像素。试着移动头部，观察中心像素的数值变化。' },
-  { name: '拆解通道', title: '分离红、绿、蓝', description: '同一个像素，分别看它的红、绿、蓝分量。第四张图用明暗表示透明度，白色代表完全不透明。' },
-  { name: '灰度化', title: '把颜色变成亮度', description: '将红、绿、蓝分别乘以权重，再求和取整。绿色的权重最大，透明度保持原值。' },
-  { name: '灰度矩阵', title: '用数字看见图像', description: '每个数字代表一个像素的灰度值。放大眉毛附近的区域，比较眉毛和额头的数值。' },
-  { name: '二值化', title: '用阈值划分黑白', description: '灰度低于阈值的像素变黑，其余变白。拖动滑块，试着让眉毛轮廓更清楚。改变光照后，眼睛、头发和阴影也会被选中吗？' },
-]
+import { lessons } from './lessons'
+import GoalDemo from './GoalDemo.vue'
+
 const channels = ['R', 'G', 'B', 'A']
 const video = useTemplateRef('video')
 const color = useTemplateRef('color')
@@ -25,14 +21,30 @@ const matrix = useTemplateRef('matrix')
 const binary = useTemplateRef('binary')
 const threshold = ref(100)
 const step = ref(0)
+const lesson = computed(() => lessons[step.value])
+const detail = useTemplateRef('detail')
+const point = ref({ x: 320, y: 240 })
+const samples = ref<{ x: number, y: number }[]>([])
+const readings = ref<number[]>([])
 const status = ref('请允许浏览器访问摄像头。')
 const pixel = ref<number[]>([])
 const gray = ref(0)
 const width = 640
 const height = 480
 const { view, zoomAt, startDrag, pan, endDrag, reset } = useMatrixView(width, height)
-const column = computed(() => step.value === 3 ? Math.floor(view.x + width / (2 * view.zoom)) : width / 2)
-const row = computed(() => step.value === 3 ? Math.floor(view.y + height / (2 * view.zoom)) : height / 2)
+const column = computed(() => step.value === 4 ? Math.floor(view.x + width / (2 * view.zoom)) : point.value.x)
+const row = computed(() => step.value === 4 ? Math.floor(view.y + height / (2 * view.zoom)) : point.value.y)
+function pickPixel(event: MouseEvent) {
+  const rect = (event.currentTarget as HTMLCanvasElement).getBoundingClientRect()
+  const x = Math.min(width - 1, Math.floor((event.clientX - rect.left) * width / rect.width))
+  const y = Math.min(height - 1, Math.floor((event.clientY - rect.top) * height / rect.height))
+  point.value = { x, y }
+  if (step.value === 3) {
+    if (samples.value.length === 2) samples.value = []
+    samples.value.push(point.value)
+  }
+}
+
 let stream: MediaStream | undefined
 let animation: number
 function stop() {
@@ -49,6 +61,7 @@ onMounted(async () => {
     if (!color.value) return
 
     const colorCtx = color.value.getContext('2d', { willReadFrequently: true })!
+    const detailCtx = detail.value!.getContext('2d')!
     const channelContexts = [red, green, blue, alpha].map(canvas => canvas.value!.getContext('2d')!)
     const grayCtx = grayscale.value!.getContext('2d')!
     const drawGrayMatrix = createMatrixRenderer(matrix.value!)
@@ -56,19 +69,26 @@ onMounted(async () => {
     status.value = ''
 
     function update() {
+      animation = requestAnimationFrame(update)
+      if (step.value === 0) return
       const frame = drawCameraFrame(source, colorCtx)
       const center = (row.value * width + column.value) * 4
       pixel.value = Array.from(frame.data.subarray(center, center + 4))
 
       if (step.value === 1) {
+        detailCtx.clearRect(0, 0, 11, 11)
+        detailCtx.drawImage(colorCtx.canvas, column.value - 5, row.value - 5, 11, 11, 0, 0, 11, 11)
+      } else if (step.value === 2) {
         drawChannels(frame, channelContexts)
-      } else if (step.value >= 2) {
+      } else if (step.value >= 3) {
         drawGrayscale(frame, grayCtx)
         gray.value = frame.data[center]
-        if (step.value === 3) drawGrayMatrix(frame, view)
-        if (step.value === 4) drawBinary(frame, binaryCtx, threshold.value)
+        if (step.value === 3) {
+          readings.value = samples.value.map(({ x, y }) => frame.data[(y * width + x) * 4])
+        }
+        if (step.value === 4) drawGrayMatrix(frame, view)
+        if (step.value === 5) drawBinary(frame, binaryCtx, threshold.value)
       }
-      animation = requestAnimationFrame(update)
     }
     update()
   } catch (error) {
@@ -88,34 +108,39 @@ onUnmounted(stop)
     </header>
     <video ref="video" hidden autoplay muted playsinline></video>
     <nav aria-label="演示步骤">
-      <button v-for="(item, index) in steps" :key="item.name" :disabled="!!status"
+      <button v-for="(item, index) in lessons" :key="item.name"
         :aria-current="step === index ? 'step' : undefined" @click="step = index">
-        <b>0{{ index + 1 }}</b>{{ item.name }}
+        <b>0{{ index }}</b>{{ item.name }}
       </button>
     </nav>
 
     <section>
       <div class="stage">
-        <p v-if="status" role="status">{{ status }}</p>
-        <div class="frame" :class="'step-' + step" v-show="!status">
-          <canvas class="original" ref="color" :width="width" :height="height"></canvas>
+        <GoalDemo v-if="step === 0" />
+        <p v-else-if="status" role="status">{{ status }}</p>
+        <div class="frame" :style="{ '--x': (column + 0.5) / width * 100 + '%', '--y': (row + 0.5) / height * 100 + '%' }" :class="'step-' + step" v-show="step > 0 && !status">
+          <canvas class="original" @click="pickPixel" ref="color" :width="width" :height="height"></canvas>
           <div class="channel"><canvas ref="red" :width="width" :height="height"></canvas><b>R</b></div>
           <div class="channel"><canvas ref="green" :width="width" :height="height"></canvas><b>G</b></div>
           <div class="channel"><canvas ref="blue" :width="width" :height="height"></canvas><b>B</b></div>
           <div class="channel"><canvas ref="alpha" :width="width" :height="height"></canvas><b>A</b></div>
-          <canvas class="gray" ref="grayscale" :width="width" :height="height"></canvas>
+          <canvas class="gray" @click="pickPixel" ref="grayscale" :width="width" :height="height"></canvas>
           <canvas class="matrix" ref="matrix" :width="width * 3" :height="height * 3"
             aria-label="640 列 480 行灰度矩阵" @wheel.prevent="zoomAt" @dblclick="reset"
             @pointerdown="startDrag" @pointermove="pan" @lostpointercapture="endDrag"></canvas>
-          <div v-if="step !== 1 && step !== 4" class="marker"
-            :style="step === 3 ? {
+          <template v-if="step === 3">
+            <div v-for="(sample, i) in samples" :key="i" class="sample-point"
+              :style="{ left: (sample.x + 0.5) / width * 100 + '%', top: (sample.y + 0.5) / height * 100 + '%' }">{{ i + 1 }}</div>
+          </template>
+          <div v-if="step === 1 || step === 4 || (step === 3 && !samples.length)" class="marker"
+            :style="step === 4 ? {
               left: (column - view.x) * view.zoom / width * 100 + '%',
               top: (row - view.y) * view.zoom / height * 100 + '%',
               width: view.zoom / width * 100 + '%',
               height: view.zoom / height * 100 + '%'
             } : undefined"></div>
-          <canvas v-show="step === 4" class="binary" ref="binary" :width="width" :height="height"></canvas>
-          <template v-if="step === 4">
+          <canvas v-show="step === 5" class="binary" ref="binary" :width="width" :height="height"></canvas>
+          <template v-if="step === 5">
             <span>原始画面</span><span>灰度图</span><span>二值图</span>
             <div class="threshold">
               <label for="threshold">阈值 <strong>{{ threshold }}</strong></label>
@@ -127,31 +152,38 @@ onUnmounted(stop)
             </div>
           </template>
         </div>
+        <div v-show="step === 1 && !status" class="detail">
+          <canvas ref="detail" width="11" height="11" aria-label="采样点周围的 11 × 11 像素"></canvas>
+        </div>
       </div>
       <aside>
         <article :key="step">
-          <small>0{{ step + 1 }} / 0{{ steps.length }}</small>
-          <h2>{{ steps[step].title }}</h2>
-          <p>{{ steps[step].description }}</p>
-          <div v-if="pixel.length" class="sample">
-            <div class="label">中心像素 <code>({{ column }}, {{ row }})</code></div>
-            <div v-if="step < 2" class="values">
+          <small>{{ step === 0 ? '学习目标' : '步骤 0' + step }}</small>
+          <h2>{{ lesson.title }}</h2>
+          <p>{{ lesson.why }}</p>
+          <p class="action">{{ lesson.action }}</p>
+          <div v-if="pixel.length && step > 0" class="sample">
+            <div class="label">{{ step === 4 ? '视野中心' : '采样像素' }} <code>({{ column }}, {{ row }})</code></div>
+            <code v-if="step === 1">第 {{ row + 1 }} 行 · 第 {{ column + 1 }} 列</code>
+            <div v-else-if="step === 2" class="values">
               <div v-for="(name, i) in channels" :key="name">{{ name }}<strong>{{ pixel[i] }}</strong></div>
             </div>
-            <code v-else-if="step === 2" class="formula">
+            <code v-else-if="step === 3" class="formula">
               {{ pixel[0] }} × 0.299 + {{ pixel[1] }} × 0.587<br>
               + {{ pixel[2] }} × 0.114 ≈ <strong>{{ gray }}</strong>
             </code>
-            <code v-else-if="step === 3">matrix[{{ row }}][{{ column }}] = <strong>{{ gray }}</strong></code>
+            <code v-else-if="step === 4">matrix[{{ row }}][{{ column }}] = <strong>{{ gray }}</strong></code>
             <code v-else>{{ gray }} {{ gray < threshold ? '&lt;' : '≥' }} {{ threshold }} → <strong>{{ gray < threshold ? '0 黑色' : '255 白色' }}</strong></code>
           </div>
-          <p v-if="step === 3" class="hint">
-            <strong>{{ view.zoom.toFixed(1) }}×</strong>　滚轮缩放 · 拖动平移 · 双击复位
+          <p v-if="step === 3 && samples.length" class="readings">
+            ① 眉毛 {{ readings[0] }}　② 额头 {{ readings[1] ?? '待选' }}
           </p>
+          <strong v-if="step === 4">{{ view.zoom.toFixed(1) }}×</strong>
+          <p class="next">{{ lesson.next }}</p>
         </article>
         <div class="controls">
-          <button aria-label="上一步" :disabled="!!status || step === 0" @click="step--">← 上一步</button>
-          <button aria-label="下一步" :disabled="!!status || step === steps.length - 1" @click="step++">下一步 →</button>
+          <button aria-label="上一步" :disabled="step === 0" @click="step--">← 上一步</button>
+          <button aria-label="下一步" :disabled="step === lessons.length - 1" @click="step++">下一步 →</button>
         </div>
       </aside>
     </section>
@@ -178,26 +210,26 @@ nav button { padding: 14px 0; border-bottom: 2px solid var(--line); color: #97a9
 nav b, small, code, .values { font-family: ui-monospace, monospace; }
 nav b { margin-right: 12px; font-size: 13px; }
 nav button[aria-current] { border-color: #327c70; }
-section { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 26vw, 390px); margin: 24px 0; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
-.stage { display: grid; place-items: center; height: clamp(400px, calc(100dvh - 192px), 840px); container-type: size; background: radial-gradient(#293237 1px, transparent 1px) 0 0 / 18px 18px, #080c0e; }
+section { display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 29vw, 410px); margin: 24px 0; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.stage { position: relative; display: grid; place-items: center; height: clamp(400px, calc(100dvh - 192px), 840px); container-type: size; background: radial-gradient(#293237 1px, transparent 1px) 0 0 / 18px 18px, #080c0e; }
 .stage p { padding: 20px; }
 .frame { position: relative; width: min(96cqw, 126cqh); aspect-ratio: 4 / 3; }
 canvas, .channel { position: absolute; inset: 0; width: 100%; height: 100%; }
 canvas { image-rendering: pixelated; }
 .original, .gray, .matrix, .channel { opacity: 0; transition: opacity .55s, transform .85s cubic-bezier(.22,.75,.2,1); }
-.step-0 .original, .step-1 .channel, .step-2 .gray, .step-3 .matrix { opacity: 1; }
+.step-1 .original, .step-2 .channel, .step-3 .gray, .step-4 .matrix { opacity: 1; }
 .channel { transform: scale(.5); }
 .channel b { position: absolute; top: 3%; left: 3%; padding: 6px 14px; background: #080c0ee6; border-radius: 8px; font: bold 28px monospace; }
-.step-1 .channel:nth-child(2) { transform: translate(-25.5%, -25.5%) scale(.49); }
-.step-1 .channel:nth-child(3) { transform: translate(25.5%, -25.5%) scale(.49); }
-.step-1 .channel:nth-child(4) { transform: translate(-25.5%, 25.5%) scale(.49); }
-.step-1 .channel:nth-child(5) { transform: translate(25.5%, 25.5%) scale(.49); }
-.step-2 .channel { transform: scale(1); }
-.step-2 .gray { transition-delay: .28s; }
+.step-2 .channel:nth-child(2) { transform: translate(-25.5%, -25.5%) scale(.49); }
+.step-2 .channel:nth-child(3) { transform: translate(25.5%, -25.5%) scale(.49); }
+.step-2 .channel:nth-child(4) { transform: translate(-25.5%, 25.5%) scale(.49); }
+.step-2 .channel:nth-child(5) { transform: translate(25.5%, 25.5%) scale(.49); }
+.step-3 .channel { transform: scale(1); }
+
 .matrix { pointer-events: none; image-rendering: auto; background: #090f10; }
-.step-3 .matrix { pointer-events: auto; touch-action: none; cursor: grab; transition-duration: 1.2s; }
-.step-3 .matrix:active { cursor: grabbing; }
-.step-4 {
+.step-4 .matrix { pointer-events: auto; touch-action: none; cursor: grab; transition-duration: 1.2s; }
+.step-4 .matrix:active { cursor: grabbing; }
+.step-5 {
   width: min(96cqw, calc(400cqh - 420px));
   aspect-ratio: auto;
   display: grid;
@@ -206,19 +238,35 @@ canvas { image-rendering: pixelated; }
   text-align: center;
   font-size: 14px;
 }
-.step-4 .original, .step-4 .gray, .step-4 .binary {
+.step-5 .original, .step-5 .gray, .step-5 .binary {
   position: static;
   height: auto;
   grid-row: 2;
   opacity: 1;
 }
-.step-4 span { grid-row: 1; }
-.step-4 .matrix, .step-4 .channel { display: none; }
+.step-5 span { grid-row: 1; }
+.step-5 .matrix, .step-5 .channel { display: none; }
 .threshold { grid-column: 1 / -1; margin-top: 12px; }
 .slider { display: flex; align-items: center; gap: 12px; margin-top: 8px; font: 14px monospace; }
 .slider input { flex: 1; min-width: 0; accent-color: var(--accent); cursor: pointer; }
-.hint { margin-top: 16px; font-size: 13px; }
-.marker { pointer-events: none; position: absolute; top: 50%; left: 50%; width: calc(100% / 640); height: calc(100% / 480); outline: 1px solid var(--accent); box-shadow: 0 0 0 2px #07191999; }
+.action, .next, .readings { margin-top: 16px; font-size: 14px; }
+.action { color: var(--accent); }
+.next { border-top: 1px solid var(--line); padding-top: 14px; color: #edf4f3; }
+.frame canvas, .channel { pointer-events: none; }
+.step-1 .original, .step-3 .gray { pointer-events: auto; cursor: crosshair; z-index: 1; }
+
+.detail { position: absolute; bottom: 4%; right: 4%; width: min(22%, 155px); aspect-ratio: 1; pointer-events: none; z-index: 2; outline: 2px solid var(--accent); }
+.detail::before, .detail::after { content: ''; position: absolute; inset: 0; z-index: 1; }
+.detail::before { background: linear-gradient(#1117 1px, transparent 1px), linear-gradient(90deg,#1117 1px,transparent 1px); background-size: calc(100% / 11) calc(100% / 11); }
+.detail::after { inset: calc(500% / 11); outline: 2px solid var(--accent); }
+.channel::after, .marker, .sample-point { position: absolute; pointer-events: none; z-index: 2; }
+.channel::after, .step-1 .marker, .step-3 .marker, .sample-point {
+  content: ''; top: var(--y); left: var(--x); transform: translate(-50%, -50%);
+  width: 12px; height: 12px; border-radius: 50%; outline: 2px solid var(--accent); box-shadow: 0 0 0 3px #091112aa;
+}
+.channel::after { width: 22px; height: 22px; }
+.sample-point { color: #fff; text-indent: 20px; text-shadow: 0 1px 3px #000; font: bold 14px monospace; }
+.step-4 .marker { outline: 1px solid var(--accent); box-shadow: 0 0 0 2px #07191999; }
 aside { background: #121a1d; padding: clamp(20px, 2.3vw, 38px); display: flex; flex-direction: column; justify-content: space-between; gap: 22px; }
 article { animation: enter .4s ease-out; }
 @keyframes enter { from { opacity: 0; transform: translateY(8px); } }
@@ -239,11 +287,11 @@ p { color: #b4c2c5; line-height: 1.8; margin: 0; }
   header { min-height: 68px; }
   h1 { display: block; font-size: 17px; }
   h1 span { font-size: 13px; }
-  nav button { font-size: 13px; }
+  nav button { font-size: clamp(11px, 3vw, 13px); }
   nav b { display: block; margin: 0 0 4px; }
-  section { grid-template-columns: 1fr; margin: 12px 0; }
+  section { grid-template-columns: minmax(0, 1fr); margin: 12px 0; }
   .stage { height: min(71vw, 48dvh); }
-  .stage:has(.step-4) { min-height: 220px; }
+  .stage:has(.step-5) { min-height: 220px; }
   aside { padding: 16px; gap: 16px; }
   .sample { margin-top: 14px; padding-top: 12px; }
 }
