@@ -67,5 +67,5 @@ export function drawRegion(
   drawGrayscale(crop, gray)
   const { threshold } = otsu(countGrayValues(crop))
   drawBinary(crop, binary, threshold ?? 0)
-  return threshold
+  return { threshold, binaryFrame: crop }
 }

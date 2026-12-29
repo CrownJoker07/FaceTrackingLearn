@@ -6,6 +6,7 @@ import { drawGrayscale } from './drawGrayscale'
 import { createMatrixRenderer, useMatrixView } from './formatGrayMatrix'
 import { drawBinary } from './drawBinary'
 import { countGrayValues } from './histogram'
+import { drawHorizontalProjection } from './horizontalProjection'
 import { drawRegion, useRegion } from './roi'
 import GrayHistogram from './GrayHistogram.vue'
 import { otsu } from './otsu'
@@ -55,6 +56,8 @@ const width = 640
 const height = 480
 const { region, begin, select, end } = useRegion(width, height)
 const localThreshold = ref<number | null>(null)
+const projection = useTemplateRef('projection')
+const browY = ref<number | null>(null)
 const roiColor = useTemplateRef('roiColor')
 const roiGray = useTemplateRef('roiGray')
 const roiBinary = useTemplateRef('roiBinary')
@@ -92,6 +95,7 @@ onMounted(async () => {
     const channelContexts = [red, green, blue, alpha].map(canvas => canvas.value!.getContext('2d')!)
     const grayCtx = grayscale.value!.getContext('2d')!
     const drawGrayMatrix = createMatrixRenderer(matrix.value!)
+    const plotCtx = projection.value!.getContext('2d')!
     const roiColorCtx = roiColor.value!.getContext('2d')!
     const roiGrayCtx = roiGray.value!.getContext('2d')!
     const roiBinaryCtx = roiBinary.value!.getContext('2d')!
@@ -102,9 +106,19 @@ onMounted(async () => {
       animation = requestAnimationFrame(update)
       if (step.value === 0) return
       const frame = drawCameraFrame(source, colorCtx)
-      if (step.value === 8) {
+      if (step.value === 8 || step.value === 9) {
         if (region.value) {
-          localThreshold.value = drawRegion(colorCtx, region.value, roiColorCtx, roiGrayCtx, roiBinaryCtx)
+          const { threshold, binaryFrame } = drawRegion(colorCtx, region.value, roiColorCtx, roiGrayCtx, roiBinaryCtx)
+          localThreshold.value = threshold
+          if (step.value === 9) {
+            browY.value = drawHorizontalProjection(binaryFrame, plotCtx)
+            if (browY.value !== null) {
+              for (const ctx of [roiBinaryCtx, plotCtx]) {
+                ctx.fillStyle = '#ff943d'
+                ctx.fillRect(0, Math.round(browY.value), binaryFrame.width, Math.max(1, binaryFrame.height / 80))
+              }
+            }
+          }
         }
         return
       }
@@ -166,7 +180,7 @@ onUnmounted(stop)
           <canvas class="matrix" ref="matrix" :width="width * 3" :height="height * 3"
             aria-label="640 列 480 行灰度矩阵" @wheel.prevent="zoomAt" @dblclick="reset"
             @pointerdown="startDrag" @pointermove="pan" @lostpointercapture="endDrag"></canvas>
-          <PixelAxes v-if="step === 1 || step === 3 || step === 8" :x="0" :y="0" />
+          <PixelAxes v-if="step === 1 || step === 3 || step === 8 || step === 9" :x="0" :y="0" />
           <PixelAxes v-if="step === 4" :x="view.x" :y="view.y" />
           <template v-if="step === 3">
             <div v-for="(sample, i) in samples" :key="i" class="sample-point"
@@ -187,17 +201,21 @@ onUnmounted(stop)
           <template v-if="step === 7">
             <span>灰度图</span><span>二值图</span>
           </template>
-          <div v-if="step === 8" class="roi-surface" @pointerdown="begin" @pointermove="select"
+          <div v-if="step === 8 || step === 9" class="roi-surface" @pointerdown="begin" @pointermove="select"
             @pointerup="select" @lostpointercapture="end">
             <div v-if="region" class="roi-box" :style="{
               left: region.x / width * 100 + '%', top: region.y / height * 100 + '%',
               width: region.width / width * 100 + '%', height: region.height / height * 100 + '%',
-            }"></div>
+            }">
+              <div v-if="step === 9 && browY !== null" class="brow-line"
+                :style="{ top: (browY + 0.5) / region.height * 100 + '%' }"></div>
+            </div>
           </div>
-          <div v-show="step === 8 && region" class="roi-previews">
-            <div>局部原图<canvas ref="roiColor"></canvas></div>
-            <div>灰度图<canvas ref="roiGray"></canvas></div>
+          <div v-show="(step === 8 || step === 9) && region" class="roi-previews">
+            <div v-show="step === 8">局部原图<canvas ref="roiColor"></canvas></div>
+            <div v-show="step === 8">灰度图<canvas ref="roiGray"></canvas></div>
             <div>二值图<canvas ref="roiBinary"></canvas></div>
+            <div v-show="step === 9">y ↓　黑色像素数 →<canvas ref="projection"></canvas></div>
           </div>
           <GrayHistogram v-if="step === 6 || step === 7" :counts="counts" :threshold="activeThreshold" />
           <VarianceCurve v-if="step === 7" :scores="result.scores" :best="result.threshold" :threshold="activeThreshold" />
@@ -262,6 +280,16 @@ onUnmounted(stop)
             <div class="label">橙线左侧 · 灰度 &lt; {{ threshold }}</div>
             <strong>{{ darkCount.toLocaleString() }} 个像素</strong>
             <p>这些像素在二值图中显示为黑色。</p>
+          </div>
+          <div v-else-if="step === 9 && !status" class="sample">
+            <div class="label">框内行号 y 从 0 开始</div>
+            <code>平均 y = Σ(y × P(y)) / ΣP(y)</code>
+            <p v-if="!region">在画面上拖框选中眉毛。</p>
+            <p v-else-if="browY === null">框内没有黑色像素，请重新框选。</p>
+            <template v-else>
+              <p>原图 y = 选框顶部 + 平均 y</p>
+              <code>{{ region.y }} + {{ browY.toFixed(1) }} ≈ <strong>{{ (region.y + browY).toFixed(1) }} px</strong></code>
+            </template>
           </div>
           <div v-else-if="step === 8 && !status" class="sample">
             <template v-if="region">
@@ -395,12 +423,14 @@ canvas { image-rendering: pixelated; }
 .sample th:first-child { text-align: left; }
 .modes button { flex: 1; border-radius: 8px; padding: 9px 0; border: 1px solid var(--line); }
 .modes [aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
-.stage:has(.step-8) { min-height: 360px; }
-.step-8 { width: min(94cqw, 90cqh); margin-bottom: 26cqh; }
-.step-8 .original { opacity: 1; }
-.step-8 .channel, .step-8 .gray, .step-8 .matrix { display: none; }
+.stage:has(:is(.step-8, .step-9)) { min-height: 360px; }
+:is(.step-8, .step-9) { width: min(94cqw, 90cqh); margin-bottom: 26cqh; }
+:is(.step-8, .step-9) .original { opacity: 1; }
+:is(.step-8, .step-9) .channel, :is(.step-8, .step-9) .gray, :is(.step-8, .step-9) .matrix { display: none; }
 .roi-surface { position: absolute; inset: 0; z-index: 3; touch-action: none; cursor: crosshair; overflow: hidden; }
 .roi-box { position: absolute; pointer-events: none; border: 2px solid var(--accent); box-shadow: 0 0 0 200vmax #0006; }
+.brow-line { position: absolute; width: 100%; height: 2px; transform: translateY(-50%); background: #ff943d; }
+.step-9 .roi-previews { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .roi-previews {
   position: absolute;
   top: calc(100% + 8px);
