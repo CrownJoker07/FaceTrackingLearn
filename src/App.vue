@@ -6,6 +6,7 @@ import { drawGrayscale } from './drawGrayscale'
 import { createMatrixRenderer, useMatrixView } from './formatGrayMatrix'
 import { drawBinary } from './drawBinary'
 import { countGrayValues } from './histogram'
+import { useRelativeDisplacement } from './relativeDisplacement'
 import { useDisplacement } from './displacement'
 import { drawHorizontalProjection } from './horizontalProjection'
 import { drawRegion, useRegion } from './roi'
@@ -55,12 +56,24 @@ const pixel = ref<number[]>([])
 const gray = ref(0)
 const width = 640
 const height = 480
-const { region, begin, select, end } = useRegion(width, height)
+const browBox = useRegion(width, height)
+const eyeBox = useRegion(width, height)
+const region = browBox.region
+const eye = eyeBox.region
+const editingEye = ref(false)
+const activeBox = computed(() => step.value === 11 && editingEye.value ? eyeBox : browBox)
+watch(step, () => { editingEye.value = !!region.value })
 const localThreshold = ref<number | null>(null)
 const projection = useTemplateRef('projection')
 const browY = ref<number | null>(null)
 const currentY = computed(() => region.value && browY.value !== null ? region.value.y + browY.value : null)
 const { baseline, displacement } = useDisplacement(currentY)
+const eyeY = ref<number | null>(null)
+const { baseline: reference, gap, calibrate, absolute, relative } = useRelativeDisplacement(currentY, eyeY)
+watch([region, eye], () => {
+  reference.value = null
+  eyeY.value = null
+})
 watch(region, () => {
   baseline.value = null
   browY.value = null
@@ -114,6 +127,11 @@ onMounted(async () => {
       if (step.value === 0) return
       const frame = drawCameraFrame(source, colorCtx)
       if (step.value >= 8) {
+        if (step.value === 11 && eye.value) {
+          const { binaryFrame } = drawRegion(colorCtx, eye.value, roiColorCtx, roiGrayCtx, roiBinaryCtx)
+          const localY = drawHorizontalProjection(binaryFrame, plotCtx)
+          eyeY.value = localY === null ? null : eye.value.y + localY
+        }
         if (region.value) {
           const { threshold, binaryFrame } = drawRegion(colorCtx, region.value, roiColorCtx, roiGrayCtx, roiBinaryCtx)
           localThreshold.value = threshold
@@ -208,8 +226,18 @@ onUnmounted(stop)
           <template v-if="step === 7">
             <span>灰度图</span><span>二值图</span>
           </template>
-          <div v-if="step >= 8" class="roi-surface" @pointerdown="begin" @pointermove="select"
-            @pointerup="select" @lostpointercapture="end">
+          <div v-if="step >= 8" class="roi-surface" @pointerdown="activeBox.begin($event)" @pointermove="activeBox.select($event)"
+            @pointerup="activeBox.select($event)" @lostpointercapture="activeBox.end()">
+            <div v-if="step === 11 && eye" class="roi-box eye-box" :style="{
+              left: eye.x / width * 100 + '%', top: eye.y / height * 100 + '%',
+              width: eye.width / width * 100 + '%', height: eye.height / height * 100 + '%',
+            }">
+              <div v-if="eyeY !== null" class="brow-line"
+                :style="{ top: (eyeY - eye.y + 0.5) / eye.height * 100 + '%' }"></div>
+            </div>
+            <div v-if="step === 11 && gap !== null && currentY !== null && eyeY !== null && region" class="distance"
+              :style="{ left: (region.x + region.width / 2) / width * 100 + '%',
+                top: (Math.min(currentY, eyeY) + 0.5) / height * 100 + '%', height: Math.abs(gap) / height * 100 + '%' }"></div>
             <div v-if="region" class="roi-box" :style="{
               left: region.x / width * 100 + '%', top: region.y / height * 100 + '%',
               width: region.width / width * 100 + '%', height: region.height / height * 100 + '%',
@@ -294,6 +322,22 @@ onUnmounted(stop)
             <div class="label">橙线左侧 · 灰度 &lt; {{ threshold }}</div>
             <strong>{{ darkCount.toLocaleString() }} 个像素</strong>
             <p>这些像素在二值图中显示为黑色。</p>
+          </div>
+          <div v-else-if="step === 11 && !status" class="sample comparison">
+            <div class="modes">
+              <button :aria-pressed="!editingEye" @click="editingEye = false">框选眉毛</button>
+              <button :aria-pressed="editingEye" @click="editingEye = true">框选眼睛</button>
+            </div>
+            <div class="modes">
+              <button :disabled="gap === null" @click="calibrate">{{ reference ? '重新校准' : '校准眉眼间距' }}</button>
+            </div>
+            <p v-if="!region || !eye">请选择目标，再在画面上拖框。</p>
+            <p v-else-if="gap === null">未找到{{ currentY === null ? '眉毛' : '眼睛' }}暗像素，请检查选框。</p>
+            <div class="label">眉毛 y / 眼睛 y <code>{{ currentY?.toFixed(1) ?? '—' }} / {{ eyeY?.toFixed(1) ?? '—' }}</code></div>
+            <div class="label">基准间距 <code>{{ reference?.gap.toFixed(1) ?? '—' }} px</code></div>
+            <div class="label">当前间距 <code>{{ gap?.toFixed(1) ?? '—' }} px</code></div>
+            <div class="label">绝对位移 <code>{{ absolute?.toFixed(1) ?? '—' }} px</code></div>
+            <div class="label">相对位移 <strong>{{ relative?.toFixed(1) ?? '—' }} px</strong></div>
           </div>
           <div v-else-if="step === 10 && !status" class="sample">
             <div class="modes">
@@ -455,8 +499,14 @@ canvas { image-rendering: pixelated; }
 .modes [aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
 .stage:has(:is(.step-8, .step-9)) { min-height: 360px; }
 :is(.step-8, .step-9) { width: min(94cqw, 90cqh); margin-bottom: 26cqh; }
-:is(.step-8, .step-9, .step-10) .original { opacity: 1; }
-:is(.step-8, .step-9, .step-10) .channel, :is(.step-8, .step-9, .step-10) .gray, :is(.step-8, .step-9, .step-10) .matrix { display: none; }
+:is(.step-8, .step-9, .step-10, .step-11) .original { opacity: 1; }
+:is(.step-8, .step-9, .step-10, .step-11) .channel, :is(.step-8, .step-9, .step-10, .step-11) .gray, :is(.step-8, .step-9, .step-10, .step-11) .matrix { display: none; }
+.step-11 .roi-box { box-shadow: none; }
+.step-11 .eye-box { border-color: #8abaff; }
+.step-11 .eye-box .brow-line { background: #8abaff; }
+.step-11 .distance { pointer-events: none; }
+.sample.comparison { margin-top: 12px; padding-top: 12px; }
+.comparison .label { margin-bottom: 8px; }
 .baseline { position: absolute; width: 100%; border-top: 2px dashed var(--accent); transform: translateY(-50%); }
 .distance { position: absolute; right: 12%; width: 2px; background: white; filter: drop-shadow(0 0 2px black); }
 .distance::before, .distance::after {
