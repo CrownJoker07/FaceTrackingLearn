@@ -10,9 +10,9 @@ import LessonPanel from '../../components/LessonPanel.vue'
 import { onFrame, width, height } from '../../composables/useCamera'
 
 const methods = [
-  { id: 'gap', name: '只看灰度差距', metric: '平均灰度差',
+  { id: 'gap', name: '① 只比较明暗差异', metric: '平均灰度差',
     rule: '亮组平均灰度 − 暗组平均灰度' },
-  { id: 'between', name: '加入像素占比（大津法）', metric: '类间方差',
+  { id: 'between', name: '② 再考虑像素数量', metric: '加权得分',
     rule: '暗组占比 × 亮组占比 × 平均灰度差²' },
 ] as const
 const method = ref<typeof methods[number]>(methods[0])
@@ -94,8 +94,8 @@ onFrame(frame => {
     <template #stage>
       <div class="frame step-7">
         <div class="methods modes" role="group" aria-label="阈值评分方法">
-          <button v-for="(item, i) in methods" :key="item.id" :aria-pressed="method.id === item.id" @click="select(item)">
-            {{ i + 1 }} {{ item.name }}
+          <button v-for="item in methods" :key="item.id" :aria-pressed="method.id === item.id" @click="select(item)">
+            {{ item.name }}
           </button>
         </div>
         <div>灰度图 · {{ mode === 'live' ? '实时' : '已定格' }}
@@ -123,8 +123,8 @@ onFrame(frame => {
           </div>
         </GrayHistogram>
         <div v-if="mode === 'rescore'" class="rescore">
-          <span>保留阈值 {{ original }} · 原灰度差 {{ gap.toFixed(2) }}</span>
-          <b>大津法得分 · {{ groups[0].weight.toFixed(6) }} × {{ groups[1].weight.toFixed(6) }} × {{ gap.toFixed(2) }}² ≈ {{ result.scores[original].toFixed(2) }}</b>
+          <span>保留阈值 {{ original }} · 灰度差 {{ gap.toFixed(2) }} · 重新评分</span>
+          <b>{{ groups[0].weight.toFixed(6) }} × {{ groups[1].weight.toFixed(6) }} × {{ gap.toFixed(2) }}² ≈ {{ result.scores[original].toFixed(2) }}</b>
         </div>
         <VarianceCurve v-else v-bind="result" :name="method.metric" :best="best" :threshold="active" :scanning="scanning" />
         <div class="search">
@@ -138,17 +138,31 @@ onFrame(frame => {
     </template>
     <template #panel>
       <div class="sample">
-        <b>得分 = {{ method.rule }}</b>
+        <b v-if="method.id === 'gap'">两组均值相差越大，眉毛和皮肤就分得越开吗？</b>
+        <template v-else-if="mode !== 'frozen'">
+          <b>试试把两组的像素占比相乘。</b>
+          <div class="products" aria-label="两组像素占比相乘">
+            <span>50% × 50%<strong>0.25</strong></span>
+            <span>10% × 90%<strong>0.09</strong></span>
+            <span>1% × 99%<strong>0.0099</strong></span>
+          </div>
+          <p>用这个乘积作权重。一组占比接近零时，即使灰度差很大，得分也会被压低。</p>
+        </template>
+        <b v-else>选出加权得分最高的阈值，这就是<strong>大津法（Otsu）</strong>。</b>
+        <p class="formula">得分 = {{ method.rule }}</p>
         <p v-if="valid">暗组（黑）{{ groups[0].percent }} · 亮组（白）{{ groups[1].percent }}</p>
         <template v-if="method.id === 'gap'">
-          <p>只挑出几个极暗的像素，暗组均值就会很低，灰度差也可能很大。</p>
-          <p v-if="valid && !scanning">灰度 ≥ {{ active }} 的像素都变白。如果只有几个像素低于阈值，眉毛和皮肤也会一起变白，画面就几乎全白了。</p>
-          <p v-if="mode === 'frozen'">切换到大津法，看看同一分法能得多少分。</p>
+          <p v-if="mode === 'live'" class="action">点击「寻找最佳阈值」，观察二值图里的眉毛。</p>
+          <p v-else-if="scanning">黄色箭头越长，两组均值相差越大。</p>
+          <template v-else>
+            <p>这个分数忽略了每组有多少像素。只分出几个极暗的点，均值差也可能很大。其余像素都变白，眉毛就可能跟着消失。</p>
+            <p class="action">点「{{ methods[1].name }}」，看看同一分法得几分。</p>
+          </template>
         </template>
-        <template v-else>
-          <p>大津法还看两组各占多少。一组占比接近零，乘积也接近零，这类分法就很难得高分。</p>
-          <p v-if="mode === 'rescore'">先不动橙线，只换公式。稍后自动搜索新阈值。</p>
-          <p v-else-if="mode === 'frozen' && original">按大津法评分，原阈值 {{ original }} 得 {{ result.scores[original].toFixed(2) }} 分，最佳阈值 {{ active }} 得 {{ result.scores[active].toFixed(2) }} 分。现在能看清眉毛吗？</p>
+        <p v-else-if="mode === 'rescore'" class="action">先给原阈值打分，稍后自动搜索。</p>
+        <template v-else-if="mode === 'frozen' && valid">
+          <p v-if="original">原阈值 {{ original }} 得 {{ result.scores[original].toFixed(2) }} 分，最佳阈值 {{ active }} 得 {{ result.scores[active].toFixed(2) }} 分。</p>
+          <p class="action">对比两种分法，哪张二值图里的眉毛更清楚？</p>
         </template>
       </div>
     </template>
@@ -192,6 +206,9 @@ onFrame(frame => {
 .sample { margin-top: 14px; padding-top: 14px; }
 @keyframes grow { from { transform: scaleX(0); } }
 .sample p { margin-top: 10px; }
+.formula { color: #edf4f3; font-weight: 600; }
+.products { display: flex; justify-content: space-between; margin-top: 12px; font-size: 14px; text-align: center; }
+.products strong { display: block; margin-top: 4px; }
 @container (max-width: 600px) {
   .methods { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
   .methods button { padding: 5px 0; }
