@@ -43,7 +43,7 @@ onMounted(() => {
 watch([column, row], alignGuides, { flush: 'post' })
 onBeforeUnmount(() => observer.disconnect())
 
-const channels = ['R 红色', 'G 绿色', 'B 蓝色', 'A 不透明度']
+const channels = ['R', 'G', 'B', 'A']
 const rgba = shallowRef(new Uint8ClampedArray(4))
 const swatch = computed(() => {
   const [r, g, b, a] = rgba.value
@@ -79,7 +79,14 @@ onFrame((frame) => {
           <canvas ref="detail" width="11" height="11" aria-label="采样点周围的 11 × 11 像素"></canvas>
         </div>
         <div ref="block" class="swatch" :style="{ backgroundColor: swatch }"></div>
-        <span>局部放大</span><span>单个像素</span>
+        <div class="channels">
+          <div v-for="(channel, i) in channels" :key="channel" class="component">
+            <b>{{ channel }}</b>
+            <code>{{ rgba[i] }}</code>
+            <div class="track"><div :style="{ width: rgba[i] / 255 * 100 + '%' }"></div></div>
+          </div>
+        </div>
+        <span>局部放大</span><span>单个像素</span><span>通道分解</span>
       </div>
       <svg ref="guides" class="guides" aria-hidden="true">
         <defs>
@@ -95,21 +102,13 @@ onFrame((frame) => {
       <div class="sample">
         <div class="label">画面分辨率 <code>{{ width }} × {{ height }}</code></div>
         <div class="label">像素总数 <code>{{ (width * height).toLocaleString('zh-CN') }}</code></div>
-        <h3>一个像素的组成</h3>
-        <div class="label">位置 (x, y) <strong>({{ column }}, {{ row }})</strong></div>
-        <div class="label">颜色 <span class="chip" :style="{ backgroundColor: swatch }"></span></div>
-        <div v-for="(channel, i) in channels" :key="channel" class="component">
-          {{ channel }}
-          <code>{{ rgba[i] }}</code>
-          <div class="track"><div :style="{ width: rgba[i] / 255 * 100 + '%' }"></div></div>
-        </div>
+        <div class="label">当前坐标 (x, y) <strong>({{ column }}, {{ row }})</strong></div>
       </div>
     </template>
   </LessonPanel>
 </template>
 
 <style scoped>
-h3 { font-size: 16px; margin: 20px 0 14px; }
 .coordinates {
   position: absolute;
   z-index: 4;
@@ -130,10 +129,10 @@ h3 { font-size: 16px; margin: 20px 0 14px; }
   bottom: 4%;
   right: 4%;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr 1fr 1.2fr;
   align-items: center;
-  gap: 6px 24px;
-  width: min(46cqw, 54cqh, 330px);
+  gap: 6px clamp(16px, 3cqw, 28px);
+  width: min(86cqw, 84cqh, 520px);
   padding: 10px;
   pointer-events: none;
   z-index: 2;
@@ -154,8 +153,22 @@ h3 { font-size: 16px; margin: 20px 0 14px; }
 }
 .detail, .swatch { position: relative; aspect-ratio: 1; outline: 1px solid #ffffff55; }
 .detail { background: #1e292b; }
-.chip { width: 38px; height: 20px; border: 1px solid #ffffff55; border-radius: 4px; }
-.component { display: grid; grid-template-columns: 6em 3ch 1fr; gap: 12px; align-items: center; margin: 8px 0; font-size: 14px; }
+.channels { position: relative; display: grid; align-self: stretch; }
+.channels::before {
+  content: '→';
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  width: clamp(16px, 3cqw, 28px);
+  color: var(--accent);
+}
+.component { display: grid; grid-template-columns: 1em 3ch 1fr; gap: 6px; align-items: center; }
+@container (max-height: 360px) {
+  .zoom { width: min(86cqw, 310px); padding: 6px; gap: 3px 16px; font-size: 11px; }
+  .zoom.raised { top: 4%; }
+  .channels::before { width: 16px; }
+}
 .component:nth-last-child(4) { color: #ff8686; }
 .component:nth-last-child(3) { color: #86eda5; }
 .component:nth-last-child(2) { color: #86baff; }
