@@ -7,14 +7,17 @@ import LessonPanel from '../../components/LessonPanel.vue'
 import { onFrame, width, height } from '../../composables/useCamera'
 import { pickPixel, column, row, pixelStyle } from '../01-pixel/pixel'
 
+function grayColor(value: number) {
+  return `rgb(${value}, ${value}, ${value})`
+}
+
 const labels = ['平均灰度法', '加权灰度法', 'R', 'G', 'B']
 const primaries = ['纯红', '纯绿', '纯蓝'].map((name, i) => {
   const rgb = [0, 0, 0]
   rgb[i] = 255
   return {
     name, color: 'rgb(' + rgb.join(',') + ')',
-    average: averageGray(rgb[0], rgb[1], rgb[2]),
-    weighted: weightedGray(rgb[0], rgb[1], rgb[2]),
+    grays: [averageGray(rgb[0], rgb[1], rgb[2]), weightedGray(rgb[0], rgb[1], rgb[2])],
   }
 })
 const planes = primaries.map(() => new ImageData(width, height))
@@ -50,11 +53,15 @@ onFrame(frame => {
             <div class="marker"></div>
             <b>{{ label }}</b>
           </div>
+          <div v-if="i < 2" class="test-strip" role="img" :aria-label="label + '，上方为红绿蓝原色，下方为对应灰度'">
+            <span v-for="color in primaries" :key="color.name"
+              :style="{ borderColor: color.color, background: grayColor(color.grays[i]) }"></span>
+          </div>
         </div>
         <div v-for="color in primaries" :key="color.name" class="primary">
           <span><i :style="{ background: color.color }"></i>{{ color.name }}</span>
-          <span v-for="(value, method) in [color.average, color.weighted]" :key="method">
-            <i :style="{ background: 'rgb(' + [value, value, value].join(',') + ')' }"></i>
+          <span v-for="(value, method) in color.grays" :key="method">
+            <i :style="{ background: grayColor(value) }"></i>
             {{ method ? '加权' : '平均' }} {{ value }}
           </span>
         </div>
@@ -80,11 +87,13 @@ onFrame(frame => {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: min(1cqw, 1.5cqh);
-  width: min(96cqw, 128cqh);
+  width: min(96cqw, 123cqh);
   font-size: clamp(11px, 1.5cqw, 14px);
 }
 .comparison > div { grid-column: span 2; }
 .comparison > .large { grid-column: span 3; }
+.test-strip { display: flex; }
+.test-strip span { flex: 1; height: clamp(16px, 4cqh, 32px); border-top: clamp(6px, 1.2cqh, 10px) solid; }
 .frame { width: 100%; }
 .frame b { position: absolute; z-index: 2; bottom: 4%; right: 3%; padding: 3px 6px; border-radius: 4px; background: #080c0ee6; pointer-events: none; }
 .primary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; text-align: center; }
@@ -93,7 +102,7 @@ i { display: block; height: clamp(18px, 4cqh, 36px); border-radius: 3px; box-sha
 .sample i { width: 36px; height: 20px; margin: 0 10px 0 auto; }
 .sample > code { display: block; font-size: 14px; line-height: 1.6; margin: -8px 0 16px; }
 @container (max-width: 600px) {
-  .comparison { width: min(96cqw, 160cqh - 156px); }
+  .comparison { width: min(96cqw, 160cqh - 194px); }
   .primary { grid-template-columns: 1fr; text-align: left; }
   .primary span { display: flex; align-items: center; gap: 5px; }
   .primary i { width: 27%; margin: 0; }
