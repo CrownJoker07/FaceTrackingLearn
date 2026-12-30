@@ -105,6 +105,17 @@ onFrame((frame) => {
   <LessonPanel>
     <template #stage>
       <div ref="stage" class="frame step-6">
+        <div class="summary">
+          <div>二维灰度图 · {{ width }} × {{ height }}
+            <strong>{{ total.toLocaleString('zh-CN') }} 个灰度值</strong>
+            <span>按位置查灰度</span>
+          </div>
+          <span aria-hidden="true">→</span>
+          <div>一维直方图 · 0～255
+            <strong>{{ counts.length }} 个计数</strong>
+            <span>按灰度查像素数</span>
+          </div>
+        </div>
         <div class="images" :class="{ hidden: progress === total && playing }">
           <div>灰度图<canvas @click="!playing && play()" ref="grayscale" aria-label="灰度图" :width="width" :height="height"></canvas></div>
           <div v-if="playing" class="explain">
@@ -155,11 +166,22 @@ onFrame((frame) => {
 
 <style scoped>
 .step-6 { width: 94cqw; aspect-ratio: auto; text-align: center; }
+.summary {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  max-width: 760px;
+  margin: 0 auto 14px;
+  font-size: clamp(11px, 1.5cqw, 14px);
+}
+.summary strong { display: block; margin: 3px 0; font-size: clamp(15px, 2cqw, 21px); }
+.summary div span { color: #b4c2c5; }
+.summary > span { color: var(--accent); font-size: 24px; }
 .images {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
-  width: min(100%, 132cqh, calc(200cqh - 510px));
+  width: min(100%, 132cqh, calc(200cqh - 730px));
   margin: 0 auto 12px;
   font-size: 14px;
 }
