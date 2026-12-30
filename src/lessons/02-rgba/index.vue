@@ -75,7 +75,10 @@ onFrame(frame => {
     </template>
     <template #panel>
       <div class="sample">
-        <div class="label">取色时的 RGB <code v-if="sample.length">({{ column }}, {{ row }})</code></div>
+        <div class="label">取样颜色
+          <i v-if="sample.length" class="swatch" :style="{ backgroundColor: 'rgb(' + sample.join(',') + ')' }"></i>
+          <span v-else>—</span>
+        </div>
         <div class="values">
           <div v-for="(channel, i) in channels" :key="channel">{{ channel }}<strong>{{ sample[i] ?? '—' }}</strong></div>
         </div>
@@ -83,20 +86,14 @@ onFrame(frame => {
           <input v-model.number="tolerance" type="range" min="0" max="255">
           <output>±{{ tolerance }}</output>
         </label>
-        <div class="conditions">
-          <span>匹配条件<br>三项同时满足</span>
-          <div v-if="sample.length">
-            <code v-for="(range, i) in ranges" :key="channels[i]">{{ range.min }} ≤ {{ channels[i] }} ≤ {{ range.max }}</code>
-          </div>
-          <span v-else>点击原图取色</span>
+        <span>三个通道与样本的差值都不超过容差，就算匹配成功。</span>
+        <div v-if="sample.length" class="conditions">
+          <code v-for="(range, i) in ranges" :key="channels[i]">{{ range.min }} ≤ {{ channels[i] }} ≤ {{ range.max }}</code>
         </div>
-        <div class="label">匹配像素 / 总像素
-          <code>{{ sample.length ? count.toLocaleString('zh-CN') : '—' }} / {{ total.toLocaleString('zh-CN') }}</code>
+        <div class="label">匹配像素
+          <strong v-if="sample.length">{{ count.toLocaleString('zh-CN') }}（{{ (count / total * 100).toFixed(2) }}%）</strong>
+          <strong v-else>—</strong>
         </div>
-        <div class="label">匹配占比
-          <strong>{{ sample.length ? (count / total * 100).toFixed(2) + '%' : '—' }}</strong>
-        </div>
-        <span>绿圈标出取色位置。再点原图可更换样本。</span>
       </div>
     </template>
   </LessonPanel>
@@ -111,8 +108,9 @@ onFrame(frame => {
 .experiment b { bottom: 4%; right: 3%; padding: 3px 6px; background: #080c0ee6; border-radius: 4px; }
 .dot { position: absolute; top: var(--y); left: var(--x); transform: translate(-50%, -50%); pointer-events: none; width: 9px; height: 9px; border-radius: 50%; outline: 2px solid var(--accent); box-shadow: 0 0 0 3px #091112aa; }
 .values { display: grid; grid-template-columns: repeat(3, 1fr); }
-.conditions { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
-.conditions code { display: block; text-align: right; line-height: 1.5; }
+.swatch { width: 40px; height: 22px; border: 1px solid #ffffff55; border-radius: 4px; }
+.conditions { margin: 10px 0 14px; }
+.conditions code { display: block; line-height: 1.5; }
 .values div:nth-child(1), .conditions code:nth-child(1) { color: #ff8686; }
 .values div:nth-child(2), .conditions code:nth-child(2) { color: #86eda5; }
 .values div:nth-child(3), .conditions code:nth-child(3) { color: #86baff; }
