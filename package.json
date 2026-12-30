@@ -2,7 +2,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite"
+    "dev": "vite",
+    "build:toy": "vue-tsc --noEmit && vite build --mode toy --base ./ && cd dist && zip -r -X FaceTrackingLearn-toy.zip index.html assets"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^6.1.2",

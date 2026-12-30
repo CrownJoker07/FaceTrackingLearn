@@ -1,9 +1,33 @@
-export async function startCamera(video: HTMLVideoElement) {
-  const stream = await navigator.mediaDevices.getUserMedia({
+declare global {
+  interface Window {
+    toy?: {
+      isSupport(ability: 'requestCamera' | 'stopMedia' | 'onPageClose'): Promise<boolean>
+      requestCamera(options: { facingMode: 'user' }): Promise<MediaStream>
+      stopMedia(stream: MediaStream): Promise<void>
+      onPageClose(listener: () => void): () => void
+    }
+  }
+}
+
+// 只有 Toy 专用构建使用平台授权，普通网页仍走浏览器原生接口。
+export const toyMode = import.meta.env.MODE === 'toy'
+
+export function startCamera() {
+  if (toyMode) return window.toy!.requestCamera({ facingMode: 'user' })
+  return navigator.mediaDevices.getUserMedia({
     video: { width: { ideal: 640 }, height: { ideal: 480 } },
   })
-  video.srcObject = stream
-  return stream
+}
+
+export async function stopCamera(stream: MediaStream) {
+  if (toyMode) {
+    try {
+      await window.toy!.stopMedia(stream)
+    } catch (error) {
+      console.error('Toy 释放摄像头失败', error)
+    }
+  }
+  stream.getTracks().forEach(track => track.stop())
 }
 
 export function drawCameraFrame(video: HTMLVideoElement, ctx: CanvasRenderingContext2D) {

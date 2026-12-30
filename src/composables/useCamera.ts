@@ -1,5 +1,5 @@
 import { inject, onBeforeUnmount, onMounted, provide, ref, useTemplateRef, type InjectionKey } from 'vue'
-import { startCamera, drawCameraFrame } from './camera'
+import { startCamera, stopCamera, toyMode, drawCameraFrame } from './camera'
 
 export const width = 640
 export const height = 480
@@ -22,18 +22,38 @@ export function useCamera() {
   let stream: MediaStream | undefined
   let animation: number
 
+  const canStart = ref(false)
+  let offClose: (() => void) | undefined
+  let closed = false
+
   function stop() {
     cancelAnimationFrame(animation)
-    stream?.getTracks().forEach(track => track.stop())
+    if (stream) {
+      if (video.value) video.value.srcObject = null
+      void stopCamera(stream)
+      stream = undefined
+    }
   }
 
-  onMounted(async () => {
+  function close() {
+    closed = true
+    canStart.value = false
+    offClose?.()
+    offClose = undefined
+    stop()
+  }
+
+  // Toy 必须在点击事件中直接申请摄像头，能力检测提前在挂载时完成。
+  async function start() {
+    canStart.value = false
+    status.value = '请允许访问摄像头。'
     try {
       const source = video.value!
-      stream = await startCamera(source)
-      if (!video.value) return stop()
+      stream = await startCamera()
+      if (closed) return stop()
+      source.srcObject = stream
       await source.play()
-      if (!video.value) return
+      if (closed) return
       const canvas = document.createElement('canvas')
       canvas.width = width
       canvas.height = height
@@ -47,8 +67,53 @@ export function useCamera() {
       update()
     } catch (error) {
       stop()
+      if (closed) return
+      canStart.value = true
       status.value = '无法启动摄像头：' + (error instanceof Error ? error.message : String(error))
     }
+  }
+
+  onMounted(async () => {
+    window.addEventListener('pagehide', close)
+    window.addEventListener('pageshow', restore)
+    await prepareCamera()
   })
-  onBeforeUnmount(stop)
+
+  async function prepareCamera() {
+    if (!toyMode) return start()
+    status.value = '正在检查 Toy 摄像头权限…'
+    const toy = window.toy
+    if (!toy) {
+      status.value = 'Toy SDK 未加载，请检查网络后重新打开。'
+      return
+    }
+    try {
+      const [camera, release, pageClose] = await Promise.all([
+        toy.isSupport('requestCamera'), toy.isSupport('stopMedia'), toy.isSupport('onPageClose'),
+      ])
+      if (closed) return
+      if (!camera || !release) {
+        status.value = '当前 Toy 环境不支持摄像头，请更新客户端。'
+        return
+      }
+      if (pageClose) offClose = toy.onPageClose(close)
+      status.value = '点击「开启摄像头」开始实验。'
+      canStart.value = true
+    } catch {
+      status.value = '无法检查 Toy 摄像头能力，请重新打开。'
+    }
+  }
+
+  function restore(event: PageTransitionEvent) {
+    if (!event.persisted) return
+    closed = false
+    void prepareCamera()
+  }
+
+  onBeforeUnmount(() => {
+    window.removeEventListener('pagehide', close)
+    window.removeEventListener('pageshow', restore)
+    close()
+  })
+  return { canStart, start }
 }
