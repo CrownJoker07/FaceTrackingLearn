@@ -1,4 +1,4 @@
-export type Method = 'gap' | 'between'
+export type Method = 'gap' | 'weighted' | 'between'
 
 export function scoreThresholds(counts: Uint32Array, method: Method) {
   const scores = new Float64Array(256)
@@ -21,7 +21,9 @@ export function scoreThresholds(counts: Uint32Array, method: Method) {
     const lightMean = (sum - darkSum) / lightCount
     const balance = (darkCount / total) * (lightCount / total)
     const gap = Math.abs(lightMean - darkMean)
-    scores[t] = method === 'gap' ? gap : balance * gap ** 2
+    if (method === 'gap') scores[t] = gap
+    if (method === 'weighted') scores[t] = balance * gap
+    if (method === 'between') scores[t] = balance * gap ** 2
   }
   return { scores, first, last }
 }

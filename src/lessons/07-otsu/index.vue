@@ -6,13 +6,16 @@ import { countGrayValues } from '../06-histogram/histogram'
 import { bestThreshold, scoreThresholds } from './otsu'
 import GrayHistogram from '../06-histogram/GrayHistogram.vue'
 import VarianceCurve from './VarianceCurve.vue'
+import VarianceDemo from './VarianceDemo.vue'
 import LessonPanel from '../../components/LessonPanel.vue'
 import { onFrame, width, height } from '../../composables/useCamera'
 
 const methods = [
-  { id: 'gap', name: '① 只比较明暗差异', metric: '平均灰度差',
+  { id: 'gap', name: '① 比较明暗差异', metric: '平均灰度差',
     rule: '亮组平均灰度 − 暗组平均灰度' },
-  { id: 'between', name: '② 再考虑像素数量', metric: '加权得分',
+  { id: 'weighted', name: '② 加入像素占比', metric: '加权灰度差',
+    rule: '暗组占比 × 亮组占比 × 平均灰度差' },
+  { id: 'between', name: '③ 比较组内差异', metric: '组间方差',
     rule: '暗组占比 × 亮组占比 × 平均灰度差²' },
 ] as const
 const method = ref<typeof methods[number]>(methods[0])
@@ -20,12 +23,13 @@ const grayscale = useTemplateRef('grayscale')
 const binary = useTemplateRef('binary')
 const counts = shallowRef(new Uint32Array(256))
 const result = computed(() => scoreThresholds(counts.value, method.value.id))
-const mode = ref<'live' | 'rescore' | 'search' | 'frozen'>('live')
+const mode = ref<'live' | 'gather' | 'rescore' | 'search' | 'frozen'>('live')
 const scanning = computed(() => mode.value === 'search')
+const explaining = computed(() => mode.value === 'gather' || mode.value === 'rescore')
 const cursor = ref(1)
 const best = computed(() => bestThreshold(result.value, scanning.value ? cursor.value : 255))
 const original = ref(0)
-const active = computed(() => mode.value === 'rescore' ? original.value : scanning.value ? cursor.value : best.value ?? 0)
+const active = computed(() => explaining.value ? original.value : scanning.value ? cursor.value : best.value ?? 0)
 const valid = computed(() => best.value !== null && active.value >= result.value.first && active.value <= result.value.last)
 const groups = computed(() => {
   const t = active.value
@@ -40,6 +44,11 @@ const groups = computed(() => {
   })
 })
 const gap = computed(() => groups.value[1].mean - groups.value[0].mean)
+const globalMean = computed(() => counts.value.reduce((sum, n, g) => sum + n * g, 0) / (width * height))
+const totalVariance = computed(() =>
+  counts.value.reduce((sum, n, g) => sum + n * (g - globalMean.value) ** 2, 0) / (width * height))
+const withinVariance = computed(() =>
+  counts.value.reduce((sum, n, g) => sum + n * (g - groups.value[g < active.value ? 0 : 1].mean) ** 2, 0) / (width * height))
 let snapshot: ImageData
 let started = 0
 
@@ -54,19 +63,24 @@ function search() {
   mode.value = 'search'
 }
 
+function explain() {
+  started = performance.now()
+  mode.value = method.value.id === 'between' ? 'gather' : 'rescore'
+}
+
 function select(item: typeof methods[number]) {
   if (item.id === method.value.id) return
-  if (item.id === 'between' && result.value.first && result.value.first <= result.value.last) {
+  const previous = explaining.value ? original.value : bestThreshold(result.value, 255)
+  method.value = item
+  if (item.id !== 'gap' && previous !== null) {
     freeze()
-    original.value = scanning.value ? bestThreshold(result.value, 255)! : active.value
-    started = performance.now()
-    mode.value = 'rescore'
-  } else if (mode.value === 'rescore') {
+    original.value = previous
+    explain()
+  } else if (explaining.value) {
     mode.value = 'frozen'
   } else if (scanning.value) {
     search()
   }
-  method.value = item
 }
 
 onFrame(frame => {
@@ -77,9 +91,13 @@ onFrame(frame => {
   } else {
     // 二值化会覆盖 RGB，始终从同一份灰度快照开始比较。
     frame.data.set(snapshot.data)
-    if (mode.value === 'rescore' && performance.now() - started >= 5000) search()
-    if (scanning.value) {
-      const elapsed = performance.now() - started
+    const elapsed = performance.now() - started
+    if (mode.value === 'gather' && elapsed >= 6500) {
+      started = performance.now()
+      mode.value = 'rescore'
+    } else if (mode.value === 'rescore' && elapsed >= (method.value.id === 'between' ? 7500 : 5000)) {
+      search()
+    } else if (scanning.value) {
       cursor.value = Math.min(255, 1 + Math.floor(elapsed / 24))
       if (elapsed >= 255 * 24) mode.value = 'frozen'
     }
@@ -93,7 +111,7 @@ onFrame(frame => {
   <LessonPanel>
     <template #stage>
       <div class="frame step-7">
-        <div class="methods modes" role="group" aria-label="阈值评分方法">
+        <div class="methods modes" role="group" aria-label="阈值评分实验">
           <button v-for="item in methods" :key="item.id" :aria-pressed="method.id === item.id" @click="select(item)">
             {{ item.name }}
           </button>
@@ -104,7 +122,9 @@ onFrame(frame => {
         <div>二值图 · 阈值 <b>{{ active }}</b>
           <canvas ref="binary" :width="width" :height="height"></canvas>
         </div>
-        <GrayHistogram :counts="counts" :threshold="active">
+        <VarianceDemo v-if="explaining && method.id === 'between'" :counts="counts" :threshold="active"
+          :mean="globalMean" :groups="groups" :total="totalVariance" :within="withinVariance" />
+        <GrayHistogram v-else :counts="counts" :threshold="active">
           <div class="guide" :key="method.id">
             <div class="weights">
               <div :style="{ width: groups[0].weight * 100 + '%' }"></div>
@@ -122,16 +142,29 @@ onFrame(frame => {
             </div>
           </div>
         </GrayHistogram>
-        <div v-if="mode === 'rescore'" class="rescore">
+        <div v-if="mode === 'gather'" class="rescore">
+          <span>上排移向全图均值，下排移向各组均值。</span>
+          <b>方差 = 每个像素到均值的距离平方后取平均</b>
+          <span>分组后，方差减小了多少？</span>
+        </div>
+        <div v-else-if="mode === 'rescore' && method.id === 'between'" class="rescore">
+          <span>总方差 − 组内方差 = 组间方差</span>
+          <b>{{ totalVariance.toFixed(4) }} − {{ withinVariance.toFixed(4) }} ≈ {{ result.scores[original].toFixed(2) }}</b>
+          <span>按占比加权 · {{ groups[0].weight.toFixed(6) }} × {{ (globalMean - groups[0].mean).toFixed(4) }}²
+            + {{ groups[1].weight.toFixed(6) }} × {{ (groups[1].mean - globalMean).toFixed(4) }}²</span>
+          <span>化简后 · {{ groups[0].weight.toFixed(6) }} × {{ groups[1].weight.toFixed(6) }} × {{ gap.toFixed(4) }}² ≈ {{ result.scores[original].toFixed(2) }}</span>
+        </div>
+        <div v-else-if="mode === 'rescore'" class="rescore">
           <span>保留阈值 {{ original }} · 灰度差 {{ gap.toFixed(2) }} · 重新评分</span>
-          <b>{{ groups[0].weight.toFixed(6) }} × {{ groups[1].weight.toFixed(6) }} × {{ gap.toFixed(2) }}² ≈ {{ result.scores[original].toFixed(2) }}</b>
+          <b>{{ groups[0].weight.toFixed(6) }} × {{ groups[1].weight.toFixed(6) }} × {{ gap.toFixed(2) }} ≈ {{ result.scores[original].toFixed(4) }}</b>
         </div>
         <VarianceCurve v-else v-bind="result" :name="method.metric" :best="best" :threshold="active" :scanning="scanning" />
         <div class="search">
-          <button v-if="mode === 'rescore'" @click="search">跳过讲解，立即搜索</button>
+          <button v-if="explaining" @click="search">跳过讲解，立即搜索</button>
           <button v-else :disabled="scanning || result.first > result.last || !result.first" @click="search">
             {{ scanning ? '搜索中 ' + cursor + ' / 255' : '寻找最佳阈值' }}
           </button>
+          <button v-if="method.id === 'between' && mode === 'frozen'" @click="original ||= active; explain()">重播聚拢动画</button>
           <button v-if="mode !== 'live'" @click="mode = 'live'; original = 0">恢复实时画面</button>
         </div>
       </div>
@@ -139,30 +172,45 @@ onFrame(frame => {
     <template #panel>
       <div class="sample">
         <b v-if="method.id === 'gap'">两组均值相差越大，眉毛和皮肤就分得越开吗？</b>
-        <template v-else-if="mode !== 'frozen'">
-          <b>试试把两组的像素占比相乘。</b>
+        <template v-else-if="method.id === 'weighted'">
+          <b>把两组的像素占比相乘，给灰度差加权。</b>
           <div class="products" aria-label="两组像素占比相乘">
             <span>50% × 50%<strong>0.25</strong></span>
             <span>10% × 90%<strong>0.09</strong></span>
             <span>1% × 99%<strong>0.0099</strong></span>
           </div>
-          <p>用这个乘积作权重。一组占比接近零时，即使灰度差很大，得分也会被压低。</p>
+          <p>一组占比接近零，乘积就接近零，得分也随之降低。</p>
         </template>
-        <b v-else>选出加权得分最高的阈值，这就是<strong>大津法（Otsu）</strong>。</b>
-        <p class="formula">得分 = {{ method.rule }}</p>
-        <p v-if="valid">暗组（黑）{{ groups[0].percent }} · 亮组（白）{{ groups[1].percent }}</p>
+        <template v-else-if="mode === 'gather'">
+          <b>同组像素离均值有多远？</b>
+          <p>例如灰度 40、50、60，均值是 50。直接相加，正负偏差会抵消。</p>
+          <p class="formula">−10 + 0 + 10 = 0</p>
+          <p>把偏差平方再取平均，就是<strong>方差</strong>。偏差翻倍，平方就变成四倍。</p>
+          <p class="formula">[ (−10)² + 0² + 10² ] ÷ 3 ≈ 66.67</p>
+        </template>
+        <template v-else-if="mode === 'rescore'">
+          <b>占比决定权重，平方来自方差。</b>
+          <p>分组后减少的平均平方误差，叫作<strong>组间方差</strong>。</p>
+          <p>把两组均值看成两个点。求它们的方差，就把各自到全图均值的距离平方，再按占比相加。</p>
+        </template>
+        <b v-else-if="mode === 'frozen'">让组内方差最小，也就是让组间方差最大。这就是<strong>大津法（Otsu）</strong>。</b>
+        <b v-else>同一帧的总方差固定。组间方差越大，组内方差就越小。</b>
+        <p v-if="mode !== 'gather'" class="formula">得分 = {{ method.rule }}</p>
+        <p v-if="valid && method.id === 'between' && !explaining">组内方差 {{ withinVariance.toFixed(2) }} · 组间方差 {{ result.scores[active].toFixed(2) }}</p>
+        <p v-else-if="valid && mode !== 'gather'">暗组（黑）{{ groups[0].percent }} · 亮组（白）{{ groups[1].percent }}</p>
         <template v-if="method.id === 'gap'">
           <p v-if="mode === 'live'" class="action">点击「寻找最佳阈值」，观察二值图里的眉毛。</p>
           <p v-else-if="scanning">黄色箭头越长，两组均值相差越大。</p>
           <template v-else>
-            <p>这个分数忽略了每组有多少像素。只分出几个极暗的点，均值差也可能很大。其余像素都变白，眉毛就可能跟着消失。</p>
-            <p class="action">点「{{ methods[1].name }}」，看看同一分法得几分。</p>
+            <p>只分出几个极暗的点，均值差也可能很大。其余像素都变白，眉毛就可能消失。</p>
+            <p class="action">评分忽略了每组有多少像素。试试「{{ methods[1].name }}」。</p>
           </template>
         </template>
-        <p v-else-if="mode === 'rescore'" class="action">先给原阈值打分，稍后自动搜索。</p>
+        <p v-else-if="mode === 'rescore'" class="action">保留原阈值重新打分，稍后自动搜索。</p>
         <template v-else-if="mode === 'frozen' && valid">
-          <p v-if="original">原阈值 {{ original }} 得 {{ result.scores[original].toFixed(2) }} 分，最佳阈值 {{ active }} 得 {{ result.scores[active].toFixed(2) }} 分。</p>
-          <p class="action">对比两种分法，哪张二值图里的眉毛更清楚？</p>
+          <p v-if="original && original !== active">原阈值 {{ original }} 得 {{ result.scores[original].toFixed(method.id === 'weighted' ? 4 : 2) }} 分，最佳阈值 {{ active }} 得 {{ result.scores[active].toFixed(2) }} 分。</p>
+          <p v-if="method.id === 'weighted'" class="action">（40，60）和（10，90）的均值都是 50。哪组更集中？点「{{ methods[2].name }}」。</p>
+          <p v-else class="action">看看二值图，眉毛和皮肤分开了吗？</p>
         </template>
       </div>
     </template>
@@ -210,8 +258,9 @@ onFrame(frame => {
 .products { display: flex; justify-content: space-between; margin-top: 12px; font-size: 14px; text-align: center; }
 .products strong { display: block; margin-top: 4px; }
 @container (max-width: 600px) {
-  .methods { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
-  .methods button { padding: 5px 0; }
+  .methods { gap: 4px; }
+  .methods button { padding: 7px 0; font-size: clamp(11px, 3cqw, 12px); }
+  .search button { padding: 8px 6px; font-size: 12px; }
   .step-7 { font-size: 12px; gap: 7px; }
 }
 @media (prefers-reduced-motion: reduce) {
