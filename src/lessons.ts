@@ -23,6 +23,7 @@ import Lesson21 from './lessons/21-ycbcr/index.vue'
 import Lesson22 from './lessons/22-skin-detection/index.vue'
 import Lesson23 from './lessons/23-cca/index.vue'
 import Lesson24 from './lessons/24-morphology/index.vue'
+import Lesson25 from './lessons/25-geometry/index.vue'
 
 export const lessons = [
   {
@@ -224,5 +225,13 @@ export const lessons = [
     why: '看每个像素周围的 3 × 3 方格。腐蚀要求全部为白，白区会缩小。膨胀只需一个白点，白区就会扩大。',
     action: '先腐蚀再膨胀叫开运算，能去掉小白点。接着先膨胀再腐蚀叫闭运算，能填小黑洞。比较青框和原来的橙框。',
     next: '相邻的白区也可能连在一起。除了面积，能用形状筛选人脸吗？',
+  },
+  {
+    component: Lesson25,
+    name: '几何筛选',
+    title: '哪一块最像人脸？',
+    why: '面积用来排除小斑点，宽高比（宽 ÷ 高）排除过细或过宽的区域。填充率是区域像素数 ÷ 外接框面积，能排除稀疏的碎片。',
+    action: '橙框未通过，白框通过，青框是通过筛选后面积最大的区域。试着把手靠近镜头，观察选框变化。',
+    next: '手掌也可能符合这些条件。怎样利用脸部比例估计眉毛和眼睛的位置？',
   },
 ]

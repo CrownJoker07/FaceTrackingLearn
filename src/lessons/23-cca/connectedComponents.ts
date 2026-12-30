@@ -10,19 +10,18 @@ export interface Region {
 export function analyzeComponents(mask: ImageData, labels: Uint32Array, queue: Uint32Array) {
   const { data, width, height } = mask
   labels.fill(0)
-  let count = 0
+  const regions: Region[] = []
   let largest: Region | null = null
   let tail = 0
 
   function enqueue(index: number) {
     if (labels[index] || data[index * 4] === 0) return
-    labels[index] = count
+    labels[index] = regions.length + 1
     queue[tail++] = index
   }
 
   for (let start = 0; start < labels.length; start++) {
     if (labels[start] || data[start * 4] === 0) continue
-    count++
     tail = 0
     enqueue(start)
     let minX = width, maxX = 0
@@ -45,9 +44,9 @@ export function analyzeComponents(mask: ImageData, labels: Uint32Array, queue: U
     }
 
     // 队列长度就是这片区域的像素数，外接框包含两端的像素。
-    if (!largest || tail > largest.area) {
-      largest = { area: tail, x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 }
-    }
+    const region = { area: tail, x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 }
+    regions.push(region)
+    if (!largest || region.area > largest.area) largest = region
   }
-  return { count, largest }
+  return { count: regions.length, largest, regions }
 }
