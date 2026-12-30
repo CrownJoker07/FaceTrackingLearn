@@ -3,9 +3,8 @@ import { computed } from 'vue'
 
 const props = defineProps<{
   scores: Float64Array, first: number, last: number, best: number | null,
-  threshold: number, name: string, minimize: boolean, scanning: boolean
+  threshold: number, name: string, scanning: boolean
 }>()
-const digits = computed(() => props.name === '占比乘积' ? 4 : 2)
 const peak = computed(() => Math.max(...props.scores))
 function y(t: number) {
   return peak.value ? 100 - props.scores[t] / peak.value * 100 : 100
@@ -21,15 +20,15 @@ const points = computed(() => {
 <template>
   <div class="variance">
     <div class="caption">
-      <span>{{ name }} · 越{{ minimize ? '小' : '大' }}越好</span>
-      <span v-if="!scanning && best !== null">最佳阈值 {{ best }} · 最佳得分 {{ scores[best].toFixed(digits) }}</span>
+      <span>{{ name }} · 越大越好</span>
+      <span v-if="!scanning && best !== null">最佳阈值 {{ best }} · 最佳得分 {{ scores[best].toFixed(2) }}</span>
       <span v-else-if="!scanning">单一灰度，无法分组</span>
     </div>
     <div v-if="scanning" class="scores">
       <span>当前阈值<strong>{{ threshold }} / 255</strong></span>
-      <span>当前得分<strong>{{ threshold >= first && threshold <= last ? scores[threshold].toFixed(digits) : '跳过' }}</strong></span>
+      <span>当前得分<strong>{{ threshold >= first && threshold <= last ? scores[threshold].toFixed(2) : '跳过' }}</strong></span>
       <span>目前最佳阈值<strong>{{ best ?? '—' }}</strong></span>
-      <span>最佳得分<strong>{{ best === null ? '—' : scores[best].toFixed(digits) }}</strong></span>
+      <span>最佳得分<strong>{{ best === null ? '—' : scores[best].toFixed(2) }}</strong></span>
     </div>
     <div class="curve">
       <svg viewBox="0 0 256 100" preserveAspectRatio="none" role="img" :aria-label="name + '随阈值变化的曲线'">

@@ -10,14 +10,10 @@ import LessonPanel from '../../components/LessonPanel.vue'
 import { onFrame, width, height } from '../../composables/useCamera'
 
 const methods = [
-  { id: 'balance', name: '数量均衡', metric: '占比乘积',
-    rule: '黑色像素占比 × 白色像素占比，越大越好。' },
-  { id: 'gap', name: '灰度差距', metric: '平均灰度差',
-    rule: '亮组平均灰度减去暗组平均灰度，差值越大越好。' },
-  { id: 'within', name: '组内相似度', metric: '类内方差',
-    rule: '每个像素与本组平均灰度的差先平方，再对所有像素取平均，越小越好。' },
-  { id: 'between', name: '大津法', metric: '类间方差',
-    rule: '两组占比的乘积 × 两组平均灰度差的平方，越大越好。' },
+  { id: 'gap', name: '只看灰度差距', metric: '平均灰度差',
+    rule: '亮组平均灰度 − 暗组平均灰度' },
+  { id: 'between', name: '加入像素占比（大津法）', metric: '类间方差',
+    rule: '暗组占比 × 亮组占比 × 平均灰度差²' },
 ] as const
 const method = ref<typeof methods[number]>(methods[0])
 const grayscale = useTemplateRef('grayscale')
@@ -37,7 +33,9 @@ const groups = computed(() => {
     const count = bins.reduce((sum, n) => sum + n, 0)
     const sum = bins.reduce((sum, n, i) => sum + (start + i) * n, 0)
     const mean = count ? sum / count : 0
-    return { weight: count / (width * height), mean }
+    const weight = count / (width * height)
+    const percent = weight < 0.00005 ? '< 0.01%' : weight > 0.99995 ? '> 99.99%' : (weight * 100).toFixed(2) + '%'
+    return { weight, mean, percent }
   })
 })
 const gap = computed(() => groups.value[1].mean - groups.value[0].mean)
@@ -92,24 +90,16 @@ onFrame(frame => {
         </div>
         <GrayHistogram :counts="counts" :threshold="active">
           <div class="guide" :key="method.id">
-            <div v-if="method.id === 'balance' || method.id === 'between'" class="weights">
+            <div class="weights">
               <div :style="{ width: groups[0].weight * 100 + '%' }"></div>
             </div>
-            <template v-if="valid && method.id !== 'balance'">
-              <div v-if="method.id !== 'within'" class="distance"
+            <template v-if="valid">
+              <div class="distance"
                 :style="{ left: (groups[0].mean + .5) / 256 * 100 + '%', width: gap / 256 * 100 + '%' }"></div>
               <template v-for="(group, i) in groups" :key="i">
                 <div class="mean" :style="{ left: (group.mean + .5) / 256 * 100 + '%' }">
-                  <span>{{ i ? 'μ₁' : 'μ₀' }}</span>
+                  <span>{{ i ? '亮组均值' : '暗组均值' }}</span>
                 </div>
-              </template>
-              <template v-if="method.id === 'within'">
-                <template v-for="(n, g) in counts" :key="g">
-                  <i v-if="n" class="deviation" :style="{
-                    left: (g + .5) / 256 * 100 + '%',
-                    '--dx': (groups[g < active ? 0 : 1].mean - g) / 256 * 100 + '%'
-                  }"></i>
-                </template>
               </template>
             </template>
           </div>
@@ -124,7 +114,15 @@ onFrame(frame => {
       </div>
     </template>
     <template #panel>
-      <div class="sample"><b>{{ method.name }}</b> · {{ method.rule }}</div>
+      <div class="sample">
+        <b>得分 = {{ method.rule }}</b>
+        <p v-if="valid">暗组 {{ groups[0].percent }} · 亮组 {{ groups[1].percent }}</p>
+        <template v-if="method.id === 'gap'">
+          <p>看看二值图，眉毛还在吗？</p>
+          <p v-if="mode === 'frozen'">只分出几个特别暗的像素，也可能得高分。试试把两组的像素占比也算进去。</p>
+        </template>
+        <p v-else>两组的像素数相差越大，占比乘积就越小。切回第一种方法，对比眉毛的轮廓。</p>
+      </div>
     </template>
   </LessonPanel>
 </template>
@@ -146,15 +144,14 @@ onFrame(frame => {
 .distance::before { left: 0; transform: rotate(45deg); }
 .distance::after { right: 0; transform: rotate(225deg); }
 .mean { position: absolute; top: 16px; height: calc(20px + 13cqh); border-left: 1px dashed white; pointer-events: none; z-index: 1; }
-.mean span { position: absolute; bottom: 100%; transform: translateX(-50%); color: white; }
-.deviation { position: absolute; top: 22px; width: 3px; height: 3px; background: var(--accent); animation: converge 2.2s ease-in-out infinite; }
+.mean span { white-space: nowrap; position: absolute; bottom: 100%; transform: translateX(-50%); color: white; }
 .search { display: flex; gap: 8px; justify-content: center; }
 .search button { border: 1px solid #39484a; padding: 9px 16px; border-radius: 8px; font-size: 14px; }
 .search button:first-child { color: var(--accent); }
 .search button:disabled { opacity: .8; }
 .sample { margin-top: 14px; padding-top: 14px; }
 @keyframes grow { from { transform: scaleX(0); } }
-@keyframes converge { 0%, 20% { margin-left: 0; } 80%, 100% { margin-left: var(--dx); } }
+.sample p { margin-top: 10px; }
 @container (max-width: 600px) {
   .methods { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
   .methods button { padding: 5px 0; }
