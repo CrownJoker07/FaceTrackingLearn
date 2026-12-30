@@ -17,10 +17,14 @@ const lesson = computed(() => lessons[step.value])
       <article :key="step">
         <small>{{ step === 0 ? '学习目标' : '步骤 ' + String(step).padStart(2, '0') }}</small>
         <h2>{{ lesson.title }}</h2>
-        <p>{{ lesson.why }}</p>
-        <slot name="equation" />
+        <p>{{ lesson.goal }}</p>
         <p class="action">{{ lesson.action }}</p>
         <slot v-if="!status" name="panel" />
+        <p class="finding">{{ lesson.finding }}</p>
+        <slot name="equation" />
+        <ol v-if="lesson.questions">
+          <li v-for="question in lesson.questions" :key="question">{{ question }}</li>
+        </ol>
         <p class="next">{{ lesson.next }}</p>
       </article>
       <div class="controls">
@@ -30,3 +34,9 @@ const lesson = computed(() => lessons[step.value])
     </aside>
   </section>
 </template>
+
+<style scoped>
+.finding { margin-top: 16px; }
+ol { padding-left: 1.5em; line-height: 1.9; }
+li::marker { color: var(--accent); }
+</style>
