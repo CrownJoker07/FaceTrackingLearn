@@ -93,15 +93,17 @@ onFrame(frame => {
             <div class="weights">
               <div :style="{ width: groups[0].weight * 100 + '%' }"></div>
             </div>
-            <template v-if="valid">
-              <div class="distance"
-                :style="{ left: (groups[0].mean + .5) / 256 * 100 + '%', width: gap / 256 * 100 + '%' }"></div>
-              <template v-for="(group, i) in groups" :key="i">
-                <div class="mean" :style="{ left: (group.mean + .5) / 256 * 100 + '%' }">
-                  <span>{{ i ? '亮组均值' : '暗组均值' }}</span>
-                </div>
-              </template>
-            </template>
+            <div v-if="valid" class="measure" :style="{
+              '--dark': (groups[0].mean + .5) / 256 * 100 + '%',
+              '--light': (groups[1].mean + .5) / 256 * 100 + '%'
+            }">
+              <div class="distance"></div>
+              <div class="mean" style="left: var(--dark)"></div>
+              <div class="mean" style="left: var(--light)"></div>
+              <span class="dark">暗组均值 {{ groups[0].mean.toFixed(2) }}</span>
+              <strong>灰度差 {{ gap.toFixed(2) }}</strong>
+              <span class="light">亮组均值 {{ groups[1].mean.toFixed(2) }}</span>
+            </div>
           </div>
         </GrayHistogram>
         <VarianceCurve v-bind="result" :name="method.metric" :best="best" :threshold="active" :scanning="scanning" />
@@ -139,12 +141,23 @@ onFrame(frame => {
 .guide { position: relative; height: 36px; margin-bottom: 5px; }
 .weights { position: absolute; inset: auto 0 0; height: 6px; background: #a2b6c3; overflow: hidden; }
 .weights div { height: 100%; background: var(--accent); animation: grow .7s ease-out; transform-origin: left; }
-.distance { position: absolute; top: 21px; border-top: 2px solid #ffda81; animation: grow .8s ease-out; }
+.distance { position: absolute; top: 21px; border-top: 2px solid #ffda81; left: var(--dark); right: calc(100% - var(--light)); }
 .distance::before, .distance::after { position: absolute; top: -5px; content: ''; width: 6px; height: 6px; border: solid #ffda81; border-width: 0 0 2px 2px; }
 .distance::before { left: 0; transform: rotate(45deg); }
 .distance::after { right: 0; transform: rotate(225deg); }
 .mean { position: absolute; top: 16px; height: calc(20px + 13cqh); border-left: 1px dashed white; pointer-events: none; z-index: 1; }
-.mean span { white-space: nowrap; position: absolute; bottom: 100%; transform: translateX(-50%); color: white; }
+.measure {
+  --middle: clamp(150px, (var(--dark) + var(--light)) / 2, 100% - 150px);
+  color: white;
+}
+.measure span, .measure strong { position: absolute; white-space: nowrap; transform: translateX(-50%); }
+.measure strong { left: var(--middle); color: #ffda81; }
+.dark { left: clamp(50px, var(--dark), var(--middle) - 100px); }
+.light { left: clamp(var(--middle) + 100px, var(--light), 100% - 50px); }
+@container (max-width: 410px) {
+  .measure { display: flex; justify-content: space-between; margin-left: -52px; font-size: 11px; }
+  .measure span, .measure strong { position: static; transform: none; }
+}
 .search { display: flex; gap: 8px; justify-content: center; }
 .search button { border: 1px solid #39484a; padding: 9px 16px; border-radius: 8px; font-size: 14px; }
 .search button:first-child { color: var(--accent); }
