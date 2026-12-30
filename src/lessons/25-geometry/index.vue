@@ -2,32 +2,18 @@
 import { ref, useTemplateRef } from 'vue'
 import LessonPanel from '../../components/LessonPanel.vue'
 import { onFrame, width, height } from '../../composables/useCamera'
-import { skinRanges } from '../../composables/session'
-import { createSkinMasks } from '../22-skin-detection/skinDetection'
-import { analyzeComponents, type Region } from '../23-cca/connectedComponents'
-import { morphology } from '../24-morphology/morphology'
-import { filterFaces, minAreaFraction, minRatio, maxRatio, minFill } from './geometry'
+import type { Region } from '../23-cca/connectedComponents'
+import { useFaceDetection } from './useFaceDetection'
+import { minAreaFraction, minRatio, maxRatio, minFill } from './geometry'
 
 const canvas = useTemplateRef('canvas')
-const masks = Array.from({ length: 3 }, () => new ImageData(width, height))
-const temp = new ImageData(width, height)
-const cleaned = new ImageData(width, height)
-const labels = new Uint32Array(width * height)
-const queue = new Uint32Array(width * height)
+const detectFaces = useFaceDetection()
 const total = ref(0)
 const passed = ref(0)
 const sample = ref<Region | null>(null)
 
 onFrame(frame => {
-  createSkinMasks(frame, masks, skinRanges.value)
-  // 沿用第 24 步的开运算和闭运算。
-  morphology(masks[2], temp, 'erode')
-  morphology(temp, cleaned, 'dilate')
-  morphology(cleaned, temp, 'dilate')
-  morphology(temp, cleaned, 'erode')
-
-  const { regions, largest } = analyzeComponents(cleaned, labels, queue)
-  const { candidates, best } = filterFaces(regions, width * height)
+  const { regions, largest, candidates, best } = detectFaces(frame)
   total.value = regions.length
   passed.value = candidates.length
   // 无候选时展示最大的被排除区域，方便对照筛选条件。

@@ -24,6 +24,7 @@ import Lesson22 from './lessons/22-skin-detection/index.vue'
 import Lesson23 from './lessons/23-cca/index.vue'
 import Lesson24 from './lessons/24-morphology/index.vue'
 import Lesson25 from './lessons/25-geometry/index.vue'
+import Lesson26 from './lessons/26-face-proportions/index.vue'
 
 export const lessons = [
   {
@@ -233,5 +234,13 @@ export const lessons = [
     why: '面积用来排除小斑点，宽高比（宽 ÷ 高）排除过细或过宽的区域。填充率是区域像素数 ÷ 外接框面积，能排除稀疏的碎片。',
     action: '橙框未通过，白框通过，青框是通过筛选后面积最大的区域。试着把手靠近镜头，观察选框变化。',
     next: '手掌也可能符合这些条件。怎样利用脸部比例估计眉毛和眼睛的位置？',
+  },
+  {
+    component: Lesson26,
+    name: '人脸比例定位',
+    title: '怎样估计眉毛和眼睛的位置？',
+    why: '脸靠近镜头时，眉眼间距也会变大。以青框左上角为起点，横向按脸宽 W、纵向按脸高 H 计算偏移，四个小框就能随脸移动和缩放。',
+    action: '正对镜头，慢慢靠近再后退。观察橙框能否覆盖眉毛、蓝框能否覆盖眼睛。试着歪头，看看固定比例的局限。',
+    next: '比例只能估计大致范围。怎样在小框里找到眉毛的实际位置？',
   },
 ]
