@@ -82,7 +82,7 @@ label[for="upper"] b, label[for="brow-threshold"] b { color: #ff943d; }
   font-size: 13px;
 }
 .roi-previews canvas { position: static; display: block; height: 16cqh; object-fit: contain; background: #131a1c; }
-.stage:has(.step-7) { min-height: 470px; }
+.stage:has(.step-7) { min-height: 560px; }
 .threshold { grid-column: 1 / -1; margin-top: 12px; }
 .slider { display: flex; align-items: center; gap: 12px; margin-top: 8px; font: 14px monospace; }
 .slider input { flex: 1; min-width: 0; accent-color: var(--accent); cursor: pointer; }
