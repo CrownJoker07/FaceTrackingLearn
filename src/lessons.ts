@@ -26,6 +26,7 @@ import Lesson24 from './lessons/24-morphology/index.vue'
 import Lesson25 from './lessons/25-geometry/index.vue'
 import Lesson26 from './lessons/26-face-proportions/index.vue'
 import Lesson27 from './lessons/27-brow-localization/index.vue'
+import Lesson28 from './lessons/28-eye-localization/index.vue'
 
 export const lessons = [
   {
@@ -250,6 +251,14 @@ export const lessons = [
     title: '眉毛在框内的哪一行？',
     why: '左右眉框分别用大津法二值化。逐行数黑点，横条越长，这一行对眉毛中心的影响越大。把加权平均行号加上框顶坐标，就得到原图里的 y。',
     action: '慢慢抬眉，观察橙框内的青线和下方投影。画面左右各算一次，y 越小，位置越高。',
-    next: '阴影、镜框也可能变黑。怎样判断青线是否真的跟着眉毛移动？',
+    next: '低头时眉毛也会下移。能找到眼睛，作为测量抬眉幅度的参照吗？',
+  },
+  {
+    component: Lesson28,
+    name: '眼睛精定位',
+    title: '眼睛在框内的哪一行？',
+    why: '眼睛可以作为眉毛的参照。左右蓝框分别用大津法二值化，再按每行的黑点数加权平均。加上框顶的 y，就得到眼睛在原图中的估计高度。',
+    action: '慢慢眨眼，对比二值图和投影。青线标出暗像素的中心，眼睑和镜框也会影响它的位置。',
+    next: '同时知道眉毛和眼睛的 y，怎样用两者的距离判断是否抬眉？',
   },
 ]

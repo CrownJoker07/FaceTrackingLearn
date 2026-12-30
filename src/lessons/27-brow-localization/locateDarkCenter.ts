@@ -5,11 +5,11 @@ import { otsu } from '../07-otsu/otsu'
 import { cropRegion, type Region } from '../08-roi/roi'
 import { horizontalProjection } from '../09-horizontal-projection/horizontalProjection'
 
-export function locateBrow(frame: ImageData, roi: Region) {
+export function locateDarkCenter(frame: ImageData, roi: Region) {
   const mask = cropRegion(frame, roi)
   toGrayscale(mask)
   const { threshold } = otsu(countGrayValues(mask))
-  // 整个框只有一种灰度，无法区分眉毛与皮肤。
+  // 整个框只有一种灰度，无法区分明暗区域。
   if (threshold === null) return null
 
   binarize(mask, threshold)

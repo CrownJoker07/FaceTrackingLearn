@@ -1,0 +1,7 @@
+<script setup lang="ts">
+import FeatureProjection from '../../components/FeatureProjection.vue'
+</script>
+
+<template>
+  <FeatureProjection feature="眼睛" />
+</template>
