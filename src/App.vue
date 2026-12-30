@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { startCamera, drawCameraFrame } from './camera'
 import { drawChannels } from './drawChannels'
+import { trackRegion } from './dynamicRoi'
 import { matchTemplate, searchRadius } from './templateMatching'
 import { calculateSad } from './sad'
 import { drawGrayscale } from './drawGrayscale'
@@ -78,7 +79,8 @@ const templateBox = useRegion(width, height)
 const origin = templateBox.region
 const templatePreview = useTemplateRef('templatePreview')
 const matchPreview = useTemplateRef('matchPreview')
-const match = shallowRef<ReturnType<typeof matchTemplate>>()
+const match = shallowRef<ReturnType<typeof matchTemplate> | ReturnType<typeof trackRegion>>()
+const matching = computed(() => step.value === 18 || step.value === 19)
 let template: ImageData | undefined
 
 function captureTemplate(event: PointerEvent) {
@@ -200,10 +202,12 @@ onMounted(async () => {
       animation = requestAnimationFrame(update)
       if (step.value === 0) return
       const frame = drawCameraFrame(source, colorCtx)
-      if (step.value === 18) {
+      if (matching.value) {
         drawGrayscale(frame, grayCtx)
         if (template && origin.value) {
-          const result = matchTemplate(frame, template, origin.value)
+          const result = step.value === 19
+            ? trackRegion(frame, template, match.value ?? origin.value)
+            : matchTemplate(frame, template, origin.value)
           match.value = result
           const { width, height } = template
           matchPreview.value!.getContext('2d')!.drawImage(grayCtx.canvas, result.x, result.y, width, height, 0, 0, width, height)
@@ -301,7 +305,7 @@ onUnmounted(stop)
           <canvas class="matrix" ref="matrix" :width="width * 3" :height="height * 3"
             aria-label="640 列 480 行灰度矩阵" @wheel.prevent="zoomAt" @dblclick="reset"
             @pointerdown="startDrag" @pointermove="pan" @lostpointercapture="endDrag"></canvas>
-          <PixelAxes v-if="step === 1 || step === 3 || step === 18 || (step >= 8 && step <= 16)" :x="0" :y="0" />
+          <PixelAxes v-if="step === 1 || step === 3 || matching || (step >= 8 && step <= 16)" :x="0" :y="0" />
           <PixelAxes v-if="step === 4" :x="view.x" :y="view.y" />
           <template v-if="step === 3">
             <div v-for="(sample, i) in samples" :key="i" class="sample-point"
@@ -326,7 +330,7 @@ onUnmounted(stop)
           <template v-if="step === 7">
             <span>灰度图</span><span>二值图</span>
           </template>
-          <div v-if="step === 18" class="roi-surface" @pointerdown="templateBox.begin($event)"
+          <div v-if="matching" class="roi-surface" @pointerdown="templateBox.begin($event)"
             @pointermove="templateBox.select($event)" @pointerup="captureTemplate" @lostpointercapture="templateBox.end()">
             <div v-if="match" class="roi-box search-area" :style="{
               left: match.search.x / width * 100 + '%', top: match.search.y / height * 100 + '%',
@@ -337,7 +341,7 @@ onUnmounted(stop)
               width: origin.width / width * 100 + '%', height: origin.height / height * 100 + '%',
             }"></div>
           </div>
-          <div v-show="step === 18 && match" class="roi-previews">
+          <div v-show="matching && match" class="roi-previews">
             <div>固定模板<canvas ref="templatePreview"></canvas></div>
             <div>最佳匹配<canvas ref="matchPreview"></canvas></div>
           </div>
@@ -487,12 +491,15 @@ onUnmounted(stop)
             <strong>{{ darkCount.toLocaleString() }} 个像素</strong>
             <p>这些像素在二值图中显示为黑色。</p>
           </div>
-          <div v-else-if="step === 18 && !status" class="sample">
+          <div v-else-if="matching && !status" class="sample">
             <div class="label">橙色虚线 · 搜索范围 <code>±{{ searchRadius }} px</code></div>
             <template v-if="origin && match">
               <div class="label">模板左上角 <code>({{ origin.x }}, {{ origin.y }})</code></div>
+              <div v-if="step === 19 && 'previousX' in match" class="label">
+                上次位置 <code>({{ match.previousX }}, {{ match.previousY }})</code>
+              </div>
               <div class="label">青框 · 匹配位置 <code>({{ match.x }}, {{ match.y }})</code></div>
-              <div class="label">位移 (Δx, Δy) <code>({{ match.x - origin.x }}, {{ match.y - origin.y }}) px</code></div>
+              <div class="label">{{ step === 19 ? '相对初始位置' : '位移 (Δx, Δy)' }} <code>({{ match.x - origin.x }}, {{ match.y - origin.y }}) px</code></div>
               <div class="label">最小 SAD <strong>{{ match.sad.toLocaleString() }}</strong></div>
             </template>
             <p v-else>松开鼠标或手指，保存框内的灰度模板。</p>
@@ -727,8 +734,8 @@ canvas { image-rendering: pixelated; }
 .sample th:first-child { text-align: left; }
 .modes button { flex: 1; border-radius: 8px; padding: 9px 0; border: 1px solid var(--line); }
 .modes [aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
-.stage:has(:is(.step-8, .step-9, .step-18)) { min-height: 360px; }
-:is(.step-8, .step-9, .step-18) { width: min(94cqw, 90cqh); margin-bottom: 26cqh; }
+.stage:has(:is(.step-8, .step-9, .step-18, .step-19)) { min-height: 360px; }
+:is(.step-8, .step-9, .step-18, .step-19) { width: min(94cqw, 90cqh); margin-bottom: 26cqh; }
 :is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14, .step-15, .step-16) .original { opacity: 1; }
 :is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14, .step-15, .step-16) .channel, :is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14, .step-15, .step-16) .gray, :is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14, .step-15, .step-16) .matrix { display: none; }
 :is(.step-11, .step-12, .step-13, .step-14, .step-15, .step-16) .roi-box { box-shadow: none; }
@@ -785,10 +792,10 @@ label[for="upper"] b, label[for="brow-threshold"] b { color: #ff943d; }
 .roi-surface { position: absolute; inset: 0; z-index: 3; touch-action: none; cursor: crosshair; overflow: hidden; }
 .roi-box { position: absolute; pointer-events: none; border: 2px solid var(--accent); box-shadow: 0 0 0 200vmax #0006; }
 .brow-line { position: absolute; width: 100%; height: 2px; transform: translateY(-50%); background: #ff943d; }
-.step-18 .gray { opacity: 1; }
-.step-18 .roi-box { box-shadow: none; }
-.step-18 .search-area { border: 2px dashed #ff943d; box-shadow: 0 0 0 200vmax #0006; }
-.step-18 .roi-previews, .step-9 .roi-previews { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+:is(.step-18, .step-19) .gray { opacity: 1; }
+:is(.step-18, .step-19) .roi-box { box-shadow: none; }
+:is(.step-18, .step-19) .search-area { border: 2px dashed #ff943d; box-shadow: 0 0 0 200vmax #0006; }
+:is(.step-18, .step-19) .roi-previews, .step-9 .roi-previews { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .roi-previews {
   position: absolute;
   top: calc(100% + 8px);
