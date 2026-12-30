@@ -22,6 +22,7 @@ function inspect(event: PointerEvent) {
       </span>
       <span v-else>共 {{ total.toLocaleString() }} 个像素</span>
     </div>
+    <slot />
     <div class="plot" @pointermove="inspect" @pointerdown="inspect" @pointerleave="hovered = null">
       <span class="peak">{{ peak.toLocaleString() }}</span>
       <span class="zero">0</span>
