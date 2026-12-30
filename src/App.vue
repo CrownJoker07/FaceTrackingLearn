@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { startCamera, drawCameraFrame } from './camera'
 import { drawChannels } from './drawChannels'
+import { calculateSad } from './sad'
 import { drawGrayscale } from './drawGrayscale'
 import { createMatrixRenderer, useMatrixView } from './formatGrayMatrix'
 import { drawBinary } from './drawBinary'
@@ -61,6 +62,11 @@ const pixel = ref<number[]>([])
 const gray = ref(0)
 const width = 640
 const height = 480
+const sadReference = useTemplateRef('sadReference')
+let referenceFrame: ImageData | null = null
+const sad = ref(0)
+const similarity = computed(() => 100 * (1 - sad.value / (width * height * 255)))
+watch(step, () => { referenceFrame = null })
 const browBox = useRegion(width, height)
 const eyeBox = useRegion(width, height)
 const region = browBox.region
@@ -154,6 +160,8 @@ onMounted(async () => {
     const roiColorCtx = roiColor.value!.getContext('2d')!
     const roiGrayCtx = roiGray.value!.getContext('2d')!
     const roiBinaryCtx = roiBinary.value!.getContext('2d')!
+    const referenceCtx = sadReference.value!.getContext('2d')!
+    const difference = new ImageData(width, height)
     const binaryCtx = binary.value!.getContext('2d')!
     status.value = ''
 
@@ -161,6 +169,16 @@ onMounted(async () => {
       animation = requestAnimationFrame(update)
       if (step.value === 0) return
       const frame = drawCameraFrame(source, colorCtx)
+      if (step.value === 17) {
+        drawGrayscale(frame, grayCtx)
+        if (!referenceFrame) {
+          referenceFrame = frame
+          referenceCtx.putImageData(frame, 0, 0)
+        }
+        sad.value = calculateSad(referenceFrame, frame, difference)
+        binaryCtx.putImageData(difference, 0, 0)
+        return
+      }
       if (step.value >= 8) {
         if (step.value >= 11 && eye.value) {
           const { binaryFrame } = drawRegion(colorCtx, eye.value, roiColorCtx, roiGrayCtx, roiBinaryCtx)
@@ -242,7 +260,7 @@ onUnmounted(stop)
           <canvas class="matrix" ref="matrix" :width="width * 3" :height="height * 3"
             aria-label="640 列 480 行灰度矩阵" @wheel.prevent="zoomAt" @dblclick="reset"
             @pointerdown="startDrag" @pointermove="pan" @lostpointercapture="endDrag"></canvas>
-          <PixelAxes v-if="step === 1 || step === 3 || step >= 8" :x="0" :y="0" />
+          <PixelAxes v-if="step === 1 || step === 3 || (step >= 8 && step <= 16)" :x="0" :y="0" />
           <PixelAxes v-if="step === 4" :x="view.x" :y="view.y" />
           <template v-if="step === 3">
             <div v-for="(sample, i) in samples" :key="i" class="sample-point"
@@ -255,7 +273,11 @@ onUnmounted(stop)
               width: view.zoom / width * 100 + '%',
               height: view.zoom / height * 100 + '%'
             } : undefined"></div>
-          <canvas v-show="step === 5 || step === 7" class="binary" ref="binary" :width="width" :height="height"></canvas>
+          <canvas v-show="step === 17" ref="sadReference" class="sad-reference" :width="width" :height="height"></canvas>
+          <template v-if="step === 17">
+            <span>参考灰度图 A</span><span>实时灰度图 B</span><span>绝对差值 |A − B|</span>
+          </template>
+          <canvas v-show="step === 5 || step === 7 || step === 17" class="binary" ref="binary" :width="width" :height="height"></canvas>
           <template v-if="step === 5">
             <PixelAxes v-for="n in 3" :key="n" :x="0" :y="0" :style="{ gridColumn: n, gridRow: 2 }" />
             <span>原始画面</span><span>灰度图</span><span>二值图</span>
@@ -263,7 +285,7 @@ onUnmounted(stop)
           <template v-if="step === 7">
             <span>灰度图</span><span>二值图</span>
           </template>
-          <div v-if="step >= 8" class="roi-surface" @pointerdown="activeBox.begin($event)" @pointermove="activeBox.select($event)"
+          <div v-if="step >= 8 && step <= 16" class="roi-surface" @pointerdown="activeBox.begin($event)" @pointermove="activeBox.select($event)"
             @pointerup="activeBox.select($event)" @lostpointercapture="activeBox.end()">
             <div v-if="step >= 11 && eye" class="roi-box eye-box" :style="{
               left: eye.x / width * 100 + '%', top: eye.y / height * 100 + '%',
@@ -338,7 +360,7 @@ onUnmounted(stop)
             <div :key="jumps" class="jumper" :class="{ jumping: jumps > 0 }"></div>
           </div>
         </div>
-        <div v-else-if="step >= 12 && !status" class="signal">
+        <div v-else-if="step >= 12 && step <= 14 && !status" class="signal">
           <div class="legend">
             <span v-if="step === 12">原始位移</span>
             <span v-else>┄ {{ step === 14 ? '进入' : '阈值' }} {{ entryThreshold }} px</span>
@@ -408,6 +430,16 @@ onUnmounted(stop)
             <div class="label">橙线左侧 · 灰度 &lt; {{ threshold }}</div>
             <strong>{{ darkCount.toLocaleString() }} 个像素</strong>
             <p>这些像素在二值图中显示为黑色。</p>
+          </div>
+          <div v-else-if="step === 17 && !status" class="sample">
+            <div class="modes">
+              <button @click="referenceFrame = null">重新采集参考图</button>
+            </div>
+            <code>SAD = Σ |A(x, y) − B(x, y)|</code>
+            <div class="label">绝对差之和 <strong>{{ sad.toLocaleString() }}</strong></div>
+            <div class="label">平均每像素差值 <code>{{ (sad / (width * height)).toFixed(2) }}</code></div>
+            <div class="label">灰度相似度 <strong>{{ similarity.toFixed(2) }}%</strong></div>
+            <code>(1 − SAD / (640 × 480 × 255)) × 100%</code>
           </div>
           <div v-else-if="step >= 11 && !status" class="sample comparison">
             <div class="modes">
@@ -564,7 +596,7 @@ canvas { image-rendering: pixelated; }
 .matrix { pointer-events: none; image-rendering: auto; background: #090f10; }
 .step-4 .matrix { pointer-events: auto; touch-action: none; cursor: grab; transition-duration: 1.2s; }
 .step-4 .matrix:active { cursor: grabbing; }
-.step-5 {
+.step-5, .step-17 {
   width: min(96cqw, calc(400cqh - 420px));
   aspect-ratio: auto;
   display: grid;
@@ -573,18 +605,19 @@ canvas { image-rendering: pixelated; }
   text-align: center;
   font-size: 14px;
 }
-.step-5 .original, .step-5 .gray, .step-5 .binary {
+.step-5 .original, .sad-reference, :is(.step-5, .step-17) :is(.gray, .binary) {
   position: static;
   height: auto;
   grid-row: 2;
   opacity: 1;
 }
-.step-5 .original { grid-column: 1; }
-.step-5 .gray { grid-column: 2; }
-.step-5 .binary { grid-column: 3; }
-.step-5 > span { grid-row: 1; }
+.step-17 .original { display: none; }
+.step-5 .original, .sad-reference { grid-column: 1; }
+:is(.step-5, .step-17) .gray { grid-column: 2; }
+:is(.step-5, .step-17) .binary { grid-column: 3; }
+:is(.step-5, .step-17) > span { grid-row: 1; }
 .step-5 .axes { position: relative; inset: auto; font-size: clamp(9px, 1.2cqw, 12px); }
-.step-5 .matrix, .step-5 .channel { display: none; }
+:is(.step-5, .step-17) :is(.matrix, .channel) { display: none; }
 .step-6 { width: 94cqw; aspect-ratio: auto; text-align: center; }
 .step-6 .original, .step-6 .channel, .step-6 .matrix { display: none; }
 .step-6 .gray {
@@ -735,7 +768,7 @@ p { color: #b4c2c5; line-height: 1.8; margin: 0; }
   nav b { display: block; margin: 0 0 4px; }
   section { grid-template-columns: minmax(0, 1fr); margin: 12px 0; }
   .stage { height: min(71vw, 48dvh); }
-  .stage:has(.step-5) { min-height: 220px; }
+  .stage:has(.step-5, .step-17) { min-height: 220px; }
   .stage:has(.step-6) { min-height: 420px; }
   nav { grid-auto-flow: row; grid-template-columns: repeat(4, 1fr); }
   aside { padding: 16px; gap: 16px; }
