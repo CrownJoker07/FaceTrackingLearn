@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef, useTemplateRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import PixelAxes from '../../components/PixelAxes.vue'
 import LessonPanel from '../../components/LessonPanel.vue'
 import { onFrame, width, height } from '../../composables/useCamera'
@@ -7,6 +7,39 @@ import { pickPixel, column, row, pixelStyle } from './pixel'
 
 const color = useTemplateRef('color')
 const detail = useTemplateRef('detail')
+
+const guides = useTemplateRef('guides')
+const marker = useTemplateRef('marker')
+const block = useTemplateRef('block')
+const paths = shallowRef<string[]>([])
+
+// 把三个元素的实际位置换算到同一个 SVG 坐标系，连线停在边缘，保留中心颜色。
+function alignGuides() {
+  const origin = guides.value!.getBoundingClientRect()
+  const point = marker.value!.getBoundingClientRect()
+  const grid = detail.value!.getBoundingClientRect()
+  const target = block.value!.getBoundingClientRect()
+  const x = point.left + point.width / 2 - origin.left
+  const y = point.top + point.height / 2 - origin.top
+  const cx = grid.left + grid.width / 2 - origin.left
+  const cy = grid.top + grid.height / 2 - origin.top
+  const halfCell = grid.width / 22
+  const direction = cy < y ? -1 : 1
+  const side = cx >= x ? 1 : -1
+  const bend = Math.max(0, Math.min(origin.width, x + side * 88))
+  paths.value = [
+    `M ${x + side * 8} ${y} C ${bend} ${y} ${cx} ${y} ${cx} ${cy - direction * halfCell}`,
+    `M ${cx + halfCell} ${cy} H ${target.left - origin.left}`,
+  ]
+}
+
+const observer = new ResizeObserver(alignGuides)
+onMounted(() => {
+  observer.observe(guides.value!)
+  observer.observe(detail.value!)
+})
+watch([column, row], alignGuides, { flush: 'post' })
+onBeforeUnmount(() => observer.disconnect())
 
 const channels = ['R 红色', 'G 绿色', 'B 蓝色', 'A 不透明度']
 const rgba = shallowRef(new Uint8ClampedArray(4))
@@ -37,16 +70,24 @@ onFrame((frame) => {
           <template #y>y = {{ height - 1 }}</template>
         </PixelAxes>
         <code class="coordinates" :class="{ above: row >= height / 2 }">({{ column }}, {{ row }})</code>
-        <div class="marker"></div>
+        <div ref="marker" class="marker"></div>
       </div>
       <div class="zoom" :class="{ raised: row >= height / 2 }">
         <div class="detail">
           <canvas ref="detail" width="11" height="11" aria-label="采样点周围的 11 × 11 像素"></canvas>
         </div>
-        <span aria-hidden="true">→</span>
-        <div class="swatch" :style="{ backgroundColor: swatch }"></div>
+        <div ref="block" class="swatch" :style="{ backgroundColor: swatch }"></div>
         <span>局部放大</span><span>单个像素</span>
       </div>
+      <svg ref="guides" class="guides" aria-hidden="true">
+        <defs>
+          <marker id="pixel-arrow" markerWidth="6" markerHeight="6" refX="6" refY="3" orient="auto">
+            <path d="M0 0 L6 3 L0 6 Z" fill="var(--accent)" />
+          </marker>
+        </defs>
+        <path v-for="path in paths" :key="path" :d="path" fill="none"
+          stroke="var(--accent)" stroke-width="1.5" marker-end="url(#pixel-arrow)" />
+      </svg>
     </template>
     <template #panel>
       <div class="sample">
@@ -69,7 +110,7 @@ onFrame((frame) => {
 h3 { font-size: 16px; margin: 20px 0 14px; }
 .coordinates {
   position: absolute;
-  z-index: 3;
+  z-index: 4;
   pointer-events: none;
   left: clamp(50px, var(--x), 100% - 50px);
   top: max(38px, var(--y) + 14px);
@@ -87,9 +128,9 @@ h3 { font-size: 16px; margin: 20px 0 14px; }
   bottom: 4%;
   right: 4%;
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: 1fr 1fr;
   align-items: center;
-  gap: 6px 8px;
+  gap: 6px 24px;
   width: min(46cqw, 54cqh, 330px);
   padding: 10px;
   pointer-events: none;
@@ -100,8 +141,15 @@ h3 { font-size: 16px; margin: 20px 0 14px; }
   text-align: center;
 }
 .zoom.raised { top: max(36px, 4%); bottom: auto; }
-.zoom span:first-of-type { color: var(--accent); font-size: 18px; }
-.zoom span:last-child { grid-column: 3; }
+.guides {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 3;
+  filter: drop-shadow(0 1px 1px #081312);
+}
 .detail, .swatch { position: relative; aspect-ratio: 1; outline: 1px solid #ffffff55; }
 .detail { background: #1e292b; }
 .chip { width: 38px; height: 20px; border: 1px solid #ffffff55; border-radius: 4px; }
