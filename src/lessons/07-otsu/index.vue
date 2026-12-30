@@ -20,11 +20,12 @@ const grayscale = useTemplateRef('grayscale')
 const binary = useTemplateRef('binary')
 const counts = shallowRef(new Uint32Array(256))
 const result = computed(() => scoreThresholds(counts.value, method.value.id))
-const mode = ref<'live' | 'search' | 'frozen'>('live')
+const mode = ref<'live' | 'rescore' | 'search' | 'frozen'>('live')
 const scanning = computed(() => mode.value === 'search')
 const cursor = ref(1)
 const best = computed(() => bestThreshold(result.value, scanning.value ? cursor.value : 255))
-const active = computed(() => scanning.value ? cursor.value : best.value ?? 0)
+const original = ref(0)
+const active = computed(() => mode.value === 'rescore' ? original.value : scanning.value ? cursor.value : best.value ?? 0)
 const valid = computed(() => best.value !== null && active.value >= result.value.first && active.value <= result.value.last)
 const groups = computed(() => {
   const t = active.value
@@ -42,16 +43,30 @@ const gap = computed(() => groups.value[1].mean - groups.value[0].mean)
 let snapshot: ImageData
 let started = 0
 
-function search() {
+function freeze() {
   if (mode.value === 'live') snapshot = grayscale.value!.getContext('2d')!.getImageData(0, 0, width, height)
+}
+
+function search() {
+  freeze()
   started = performance.now()
   cursor.value = 1
   mode.value = 'search'
 }
 
 function select(item: typeof methods[number]) {
+  if (item.id === method.value.id) return
+  if (item.id === 'between' && result.value.first && result.value.first <= result.value.last) {
+    freeze()
+    original.value = scanning.value ? bestThreshold(result.value, 255)! : active.value
+    started = performance.now()
+    mode.value = 'rescore'
+  } else if (mode.value === 'rescore') {
+    mode.value = 'frozen'
+  } else if (scanning.value) {
+    search()
+  }
   method.value = item
-  if (scanning.value) search()
 }
 
 onFrame(frame => {
@@ -62,6 +77,7 @@ onFrame(frame => {
   } else {
     // 二值化会覆盖 RGB，始终从同一份灰度快照开始比较。
     frame.data.set(snapshot.data)
+    if (mode.value === 'rescore' && performance.now() - started >= 5000) search()
     if (scanning.value) {
       const elapsed = performance.now() - started
       cursor.value = Math.min(255, 1 + Math.floor(elapsed / 24))
@@ -106,24 +122,34 @@ onFrame(frame => {
             </div>
           </div>
         </GrayHistogram>
-        <VarianceCurve v-bind="result" :name="method.metric" :best="best" :threshold="active" :scanning="scanning" />
+        <div v-if="mode === 'rescore'" class="rescore">
+          <span>保留阈值 {{ original }} · 原灰度差 {{ gap.toFixed(2) }}</span>
+          <b>大津法得分 · {{ groups[0].weight.toFixed(6) }} × {{ groups[1].weight.toFixed(6) }} × {{ gap.toFixed(2) }}² ≈ {{ result.scores[original].toFixed(2) }}</b>
+        </div>
+        <VarianceCurve v-else v-bind="result" :name="method.metric" :best="best" :threshold="active" :scanning="scanning" />
         <div class="search">
-          <button :disabled="scanning || result.first > result.last || !result.first" @click="search">
+          <button v-if="mode === 'rescore'" @click="search">跳过讲解，立即搜索</button>
+          <button v-else :disabled="scanning || result.first > result.last || !result.first" @click="search">
             {{ scanning ? '搜索中 ' + cursor + ' / 255' : '寻找最佳阈值' }}
           </button>
-          <button v-if="mode !== 'live'" @click="mode = 'live'">恢复实时画面</button>
+          <button v-if="mode !== 'live'" @click="mode = 'live'; original = 0">恢复实时画面</button>
         </div>
       </div>
     </template>
     <template #panel>
       <div class="sample">
         <b>得分 = {{ method.rule }}</b>
-        <p v-if="valid">暗组 {{ groups[0].percent }} · 亮组 {{ groups[1].percent }}</p>
+        <p v-if="valid">暗组（黑）{{ groups[0].percent }} · 亮组（白）{{ groups[1].percent }}</p>
         <template v-if="method.id === 'gap'">
-          <p>看看二值图，眉毛还在吗？</p>
-          <p v-if="mode === 'frozen'">只分出几个特别暗的像素，也可能得高分。试试把两组的像素占比也算进去。</p>
+          <p>只挑出几个极暗的像素，暗组均值就会很低，灰度差也可能很大。</p>
+          <p v-if="valid && !scanning">灰度 ≥ {{ active }} 的像素都变白。如果只有几个像素低于阈值，眉毛和皮肤也会一起变白，画面就几乎全白了。</p>
+          <p v-if="mode === 'frozen'">切换到大津法，看看同一分法能得多少分。</p>
         </template>
-        <p v-else>两组的像素数相差越大，占比乘积就越小。切回第一种方法，对比眉毛的轮廓。</p>
+        <template v-else>
+          <p>大津法还看两组各占多少。一组占比接近零，乘积也接近零，这类分法就很难得高分。</p>
+          <p v-if="mode === 'rescore'">先不动橙线，只换公式。稍后自动搜索新阈值。</p>
+          <p v-else-if="mode === 'frozen' && original">按大津法评分，原阈值 {{ original }} 得 {{ result.scores[original].toFixed(2) }} 分，最佳阈值 {{ active }} 得 {{ result.scores[active].toFixed(2) }} 分。现在能看清眉毛吗？</p>
+        </template>
       </div>
     </template>
   </LessonPanel>
@@ -131,7 +157,8 @@ onFrame(frame => {
 
 <style scoped>
 .step-7 { width: 94cqw; aspect-ratio: auto; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; text-align: center; font-size: 14px; }
-.methods, .histogram, .variance, .search { grid-column: 1 / -1; }
+.rescore { display: grid; align-content: center; gap: 10px; min-height: calc(10cqh + 42px); font-variant-numeric: tabular-nums; }
+.methods, .rescore, .histogram, .variance, .search { grid-column: 1 / -1; }
 .methods { margin: 0; }
 .methods button { font-size: clamp(12px, 1.7cqw, 15px); background: #121a1d; }
 .methods button[aria-pressed=true] { background: #12322f; }
