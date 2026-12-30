@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 
-const props = defineProps<{ counts: Uint32Array, threshold: number }>()
-const peak = computed(() => Math.max(1, ...props.counts))
+const props = defineProps<{ counts: Uint32Array, threshold: number, countingPeak?: number }>()
+const bars = useTemplateRef('bars')
+defineExpose({ bars })
+const peak = computed(() => props.countingPeak ?? Math.max(1, ...props.counts))
 const total = computed(() => props.counts.reduce((sum, count) => sum + count, 0))
 const hovered = ref<number | null>(null)
 
@@ -26,11 +28,11 @@ function inspect(event: PointerEvent) {
     <div class="plot" @pointermove="inspect" @pointerdown="inspect" @pointerleave="hovered = null">
       <span class="peak">{{ peak.toLocaleString() }}</span>
       <span class="zero">0</span>
-      <svg viewBox="0 0 256 100" preserveAspectRatio="none" role="img" aria-label="各灰度值的像素数量">
+      <svg ref="bars" viewBox="0 0 256 100" preserveAspectRatio="none" role="img" aria-label="各灰度值的像素数量">
         <rect v-for="(count, i) in counts" :key="i" :x="i" y="0" width="1"
-          :height="count / peak * 100" :fill="i < threshold ? '#62efd1' : '#a2b6c3'" />
+          :height="count / peak * 100" :fill="countingPeak || i < threshold ? '#62efd1' : '#a2b6c3'" />
       </svg>
-      <i class="boundary" :style="{ left: threshold / 256 * 100 + '%' }"></i>
+      <i v-if="!countingPeak" class="boundary" :style="{ left: threshold / 256 * 100 + '%' }"></i>
       <i v-if="hovered !== null" class="cursor" :style="{ left: (hovered + 0.5) / 256 * 100 + '%' }"></i>
     </div>
     <div class="scale"><span>0</span><span>64</span><span>128</span><span>192</span><span>255</span></div>
