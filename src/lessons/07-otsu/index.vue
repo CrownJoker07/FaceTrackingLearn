@@ -92,7 +92,7 @@ onFrame(frame => {
     // 二值化会覆盖 RGB，始终从同一份灰度快照开始比较。
     frame.data.set(snapshot.data)
     const elapsed = performance.now() - started
-    if (mode.value === 'gather' && elapsed >= 6500) {
+    if (mode.value === 'gather' && elapsed >= 13000) {
       started = performance.now()
       mode.value = 'rescore'
     } else if (mode.value === 'rescore' && elapsed >= (method.value.id === 'between' ? 7500 : 5000)) {
@@ -177,11 +177,20 @@ onFrame(frame => {
         </template>
         <b v-else-if="method.id === 'weighted'">把像素占比算进去，避免几个极暗的点单独成组就拿高分。</b>
         <template v-else-if="mode === 'gather'">
-          <b>同组像素离均值有多远？</b>
-          <p>例如灰度 40、50、60，均值是 50。直接相加，正负偏差会抵消。</p>
-          <p class="formula">−10 + 0 + 10 = 0</p>
-          <p>把偏差平方再取平均，就是<strong>方差</strong>。偏差翻倍，平方就变成四倍。</p>
-          <p class="formula">[ (−10)² + 0² + 10² ] ÷ 3 ≈ 66.67</p>
+          <b>哪一行里，同组的像素看起来更像？</b>
+          <p>每格代表一个像素，数字是它的灰度值。</p>
+          <div class="examples">
+            <span></span><span>暗组 · 均值 45</span><span>亮组 · 均值 185</span>
+            <template v-for="(row, label) in { A: [[40,45,50],[180,185,190]], B: [[10,45,80],[150,185,220]] }" :key="label">
+              <b>{{ label }}</b>
+              <div v-for="group in row" :key="group[0]">
+                <span v-for="g in group" :key="g" :style="{ background: 'rgb(' + g + ' ' + g + ' ' + g + ')', color: g < 128 ? 'white' : 'black' }">{{ g }}</span>
+              </div>
+            </template>
+          </div>
+          <p>两行的占比和均值相同，上一种方法给出同分。用组内均值代替每个像素的灰度时，A 行的误差更小。</p>
+          <p>看 A 行暗组，偏差 −5、0、+5 相加会抵消。先平方再取平均，就得到<strong>方差</strong>。</p>
+          <p class="formula">[ (−5)² + 0² + 5² ] ÷ 3 ≈ 16.67</p>
         </template>
         <template v-else-if="mode === 'rescore'">
           <b>占比决定权重，平方来自方差。</b>
@@ -202,12 +211,12 @@ onFrame(frame => {
           </template>
         </template>
         <template v-else-if="method.id === 'weighted'">
-          <p>占比和均值都看不出组内的灰度有多集中。</p>
-          <p class="action">（40，60）和（10，90）都有两个像素，均值都是 50。哪组更集中？</p>
+          <p>我们已经考虑了两组之间的明暗差异和像素数量。</p>
+          <p class="action">但分到同一组的像素，明暗真的相似吗？</p>
         </template>
         <p v-else-if="mode === 'rescore'" class="action">保留原阈值重新打分，稍后自动搜索。</p>
         <p v-else-if="mode === 'frozen' && valid" class="action">看看二值图，眉毛和皮肤分开了吗？</p>
-        <p v-if="method.id !== 'gap' && mode === 'frozen' && original && original !== active">原阈值 {{ original }} 得 {{ result.scores[original].toFixed(method.id === 'weighted' ? 4 : 2) }} 分，最佳阈值 {{ active }} 得 {{ result.scores[active].toFixed(2) }} 分。</p>
+        <p v-if="method.id === 'between' && mode === 'frozen' && original && original !== active">原阈值 {{ original }} 得 {{ result.scores[original].toFixed(2) }} 分，最佳阈值 {{ active }} 得 {{ result.scores[active].toFixed(2) }} 分。</p>
       </div>
     </template>
   </LessonPanel>
@@ -250,6 +259,9 @@ onFrame(frame => {
 .sample { margin-top: 14px; padding-top: 14px; }
 @keyframes grow { from { transform: scaleX(0); } }
 .sample p { margin-top: 10px; }
+.examples { display: grid; grid-template-columns: auto 1fr 1fr; align-items: center; gap: 6px 10px; margin-top: 10px; text-align: center; font-size: 13px; }
+.examples div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
+.examples div span { line-height: 34px; border: 1px solid #ffffff30; border-radius: 3px; }
 .formula { color: #edf4f3; font-weight: 600; }
 @container (max-width: 600px) {
   .methods { gap: 4px; }
