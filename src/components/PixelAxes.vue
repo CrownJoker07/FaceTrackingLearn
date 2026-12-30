@@ -5,7 +5,7 @@ defineProps<{ x: number, y: number }>()
 <template>
   <div class="axes" aria-hidden="true">
     <span>({{ Math.floor(x) }}, {{ Math.floor(y) }})</span>
-    <b>x</b><b>y</b>
+    <b><slot name="x">x</slot></b><b><slot name="y">y</slot></b>
   </div>
 </template>
 
