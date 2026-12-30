@@ -8,21 +8,24 @@ import GrayHistogram from '../06-histogram/GrayHistogram.vue'
 import VarianceCurve from './VarianceCurve.vue'
 import LessonPanel from '../../components/LessonPanel.vue'
 import { onFrame, width, height } from '../../composables/useCamera'
-import { threshold, automatic } from '../../composables/session'
 
 const methods = [
-  { id: 'balance', name: '像素数量', formula: 'w₀ × w₁',
-    question: '先试着让两组一样大。',
-    reason: 'w 是每组的像素数占比。两组各占一半时，乘积最大。可眉毛只占画面的一小块，平分像素可能把皮肤也涂黑。' },
-  { id: 'gap', name: '平均灰度差', formula: '|μ₁ − μ₀|',
-    question: '换个思路，让两组的平均灰度尽量远。',
-    reason: 'μ 是组内像素的平均灰度。只看距离，少数极黑的像素也可能单独成组。剩下的眉毛和皮肤仍可能混在一起。' },
-  { id: 'within', name: '类内方差', formula: 'w₀ × σ₀² + w₁ × σ₁²',
-    question: '同组像素的灰度够接近吗？',
-    reason: '看光点移向各自的均值。把每个像素移动的距离平方后取平均，得到组内方差 σ²。两组按占比加权，越小越集中。' },
-  { id: 'between', name: '类间方差', formula: 'w₀ × w₁ × (μ₁ − μ₀)²',
-    question: '怎样同时考虑两组的大小和距离？',
-    reason: '均值差越大，距离项越大。但一组太小时，占比乘积会压低得分。同一帧总方差固定，所以类间方差最大时，类内方差最小。这就是大津法。' },
+  { id: 'balance', name: '数量均衡', metric: '占比乘积', formula: 'w₀ × w₁',
+    question: '黑白像素各占一半，好吗？',
+    example: '100 个像素分成 50 和 50，两个占比相乘得 0.25。分成 10 和 90，只得 0.09。数量越接近，乘积越大。',
+    reason: '假如只有 5 个像素属于眉毛，选出 50 个黑点，至少有 45 个不是眉毛。换成比较灰度呢？' },
+  { id: 'gap', name: '灰度差距', metric: '平均灰度差', formula: '|μ₁ − μ₀|',
+    question: '两组的平均灰度相差越大越好吗？',
+    example: '两组平均灰度是 40 和 180，相差 140。图上两条均值线离得越远，得分越高。',
+    reason: '一个很黑的点就可能单独成组，拉大差距。其余的眉毛和皮肤却还混在一起。组内的灰度也该比一比。' },
+  { id: 'within', name: '组内相似度', metric: '类内方差', formula: 'w₀ × σ₀² + w₁ × σ₁²',
+    question: '同一组里的灰度有多接近？',
+    example: '40 和 60、49 和 51，平均都是 50。前一对各差 10，后一对只差 1。把差值平方再取平均，方差分别是 100 和 1。',
+    reason: '两组方差按像素占比加权，就是类内方差。越小，组内越相似。但灰度接近的头发和眉毛仍会分到一起。' },
+  { id: 'between', name: '大津法', metric: '类间方差', formula: 'w₀ × w₁ × (μ₁ − μ₀)²',
+    question: '怎样兼顾两组的数量和灰度差距？',
+    example: '假设均值都相差 100。两组各占一半，得分为 0.25 × 100² = 2500。若一组只占 1%，得分就降到 99。',
+    reason: '同一帧的总方差固定。类间方差越大，类内方差就越小。大津法选最高分，但若背景占了大半画面，分开的可能是人和背景。' },
 ] as const
 const method = ref<typeof methods[number]>(methods[0])
 const grayscale = useTemplateRef('grayscale')
@@ -33,7 +36,7 @@ const mode = ref<'live' | 'search' | 'frozen'>('live')
 const scanning = computed(() => mode.value === 'search')
 const cursor = ref(1)
 const best = computed(() => bestThreshold(result.value, scanning.value ? cursor.value : 255))
-const active = computed(() => scanning.value ? cursor.value : automatic.value ? best.value ?? 0 : threshold.value)
+const active = computed(() => scanning.value ? cursor.value : best.value ?? 0)
 const valid = computed(() => best.value !== null && active.value >= result.value.first && active.value <= result.value.last)
 const groups = computed(() => {
   const t = active.value
@@ -57,7 +60,6 @@ function search() {
   if (mode.value === 'live') snapshot = grayscale.value!.getContext('2d')!.getImageData(0, 0, width, height)
   started = performance.now()
   cursor.value = 1
-  automatic.value = true
   mode.value = 'search'
 }
 
@@ -91,7 +93,7 @@ onFrame(frame => {
       <div class="frame step-7">
         <div class="methods modes" role="group" aria-label="阈值评分方法">
           <button v-for="(item, i) in methods" :key="item.id" :aria-pressed="method.id === item.id" @click="select(item)">
-            {{ i + 1 }} {{ item.name }}{{ i === 3 ? '（大津法）' : '' }}
+            {{ i + 1 }} {{ item.name }}
           </button>
         </div>
         <div>灰度图 · {{ mode === 'live' ? '实时' : '已定格' }}
@@ -124,7 +126,7 @@ onFrame(frame => {
             </template>
           </div>
         </GrayHistogram>
-        <VarianceCurve v-bind="result" :name="method.name" :best="best" :threshold="active" :scanning="scanning" />
+        <VarianceCurve v-bind="result" :name="method.metric" :best="best" :threshold="active" :scanning="scanning" />
         <div class="search">
           <button :disabled="scanning || result.first > result.last || !result.first" @click="search">
             {{ scanning ? '搜索中 ' + cursor + ' / 255' : '寻找最佳阈值' }}
@@ -135,38 +137,30 @@ onFrame(frame => {
     </template>
     <template #panel>
       <div class="sample" :class="{ scanning }">
-        <div class="modes">
-          <button :aria-pressed="automatic" :disabled="scanning" @click="automatic = true">自动 {{ best ?? '—' }}</button>
-          <button :aria-pressed="!automatic" :disabled="scanning" @click="automatic = false">手动 {{ threshold }}</button>
-        </div>
-        <div v-if="!automatic" class="slider">
-          0<input aria-label="手动阈值" v-model.number="threshold" type="range" min="0" max="255">255
-        </div>
         <div :key="method.id" class="lesson">
           <b>{{ method.question }}</b>
+          <p>{{ method.example }}</p>
           <table>
-            <thead><tr><th>分组</th><th>像素数</th><th>占比 w</th><th>均值 μ</th></tr></thead>
+            <thead><tr><th>分组</th><th>像素数</th><th>占比 w</th><th v-if="method.id !== 'balance'">均值 μ</th></tr></thead>
             <tbody>
               <tr v-for="(group, i) in groups" :key="i">
                 <th>{{ i ? '亮 ₁' : '暗 ₀' }}</th>
                 <td>{{ group.count.toLocaleString() }}</td>
                 <td>{{ (group.weight * 100).toFixed(1) }}%</td>
-                <td>{{ group.count ? group.mean.toFixed(1) : '—' }}</td>
+                <td v-if="method.id !== 'balance'">{{ group.count ? group.mean.toFixed(1) : '—' }}</td>
               </tr>
             </tbody>
           </table>
-          <div class="formula">{{ method.formula }}</div>
+          <div class="formula">{{ method.metric }} = {{ method.formula }}</div>
           <template v-if="valid">
             <div v-if="method.id === 'within'">
               {{ groups[0].weight.toFixed(3) }} × {{ groups[0].variance.toFixed(1) }} +
               {{ groups[1].weight.toFixed(3) }} × {{ groups[1].variance.toFixed(1) }}
             </div>
-            <template v-else>
-              <div v-if="method.id !== 'gap'">占比乘积 {{ balance.toFixed(4) }}</div>
-              <div v-if="method.id !== 'balance'">均值相差 {{ gap.toFixed(2) }}</div>
-              <div v-if="method.id === 'between'">{{ balance.toFixed(4) }} × {{ gap.toFixed(2) }}²</div>
-            </template>
-            <strong>当前得分 {{ result.scores[active].toFixed(method.id === 'balance' ? 4 : 2) }}</strong>
+            <div v-else-if="method.id === 'between'">{{ balance.toFixed(4) }} × {{ gap.toFixed(2) }}²</div>
+            <div v-else-if="method.id === 'balance'">{{ groups[0].weight.toFixed(4) }} × {{ groups[1].weight.toFixed(4) }}</div>
+            <div v-else>{{ groups[1].mean.toFixed(2) }} − {{ groups[0].mean.toFixed(2) }}</div>
+            <strong>≈ {{ result.scores[active].toFixed(method.id === 'balance' ? 4 : 2) }} · 越{{ result.minimize ? '小' : '大' }}越好</strong>
           </template>
           <span v-else>{{ !result.first || result.first > result.last ? '整帧只有一种灰度，无法分组。' : '有一组为空，跳过此阈值。' }}</span>
           <div v-if="valid && (method.id === 'within' || method.id === 'between')" class="partition">
@@ -204,7 +198,6 @@ onFrame(frame => {
 .search button:first-child { color: var(--accent); }
 .search button:disabled { opacity: .8; }
 .sample { margin-top: 14px; padding-top: 14px; }
-.slider { margin-bottom: 12px; }
 .lesson { font-size: 14px; line-height: 1.65; font-variant-numeric: tabular-nums; }
 table { width: 100%; text-align: right; font-size: 13px; margin: 8px 0; }
 th { color: #b4c2c5; font-weight: 400; }

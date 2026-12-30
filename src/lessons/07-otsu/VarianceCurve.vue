@@ -21,7 +21,7 @@ const points = computed(() => {
   <div class="variance">
     <div class="caption">
       <span>{{ name }} · 越{{ minimize ? '小' : '大' }}越好</span>
-      <span v-if="best !== null">{{ scanning ? '暂优' : '最优' }} {{ scores[best].toFixed(name === '像素数量' ? 4 : 2) }} · 阈值 {{ best }}</span>
+      <span v-if="best !== null">{{ scanning ? '暂优' : '最优' }} {{ scores[best].toFixed(name === '占比乘积' ? 4 : 2) }} · 阈值 {{ best }}</span>
       <span v-else>{{ scanning ? '等待有效分组' : '单一灰度，无法分组' }}</span>
     </div>
     <div class="curve">

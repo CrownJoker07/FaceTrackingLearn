@@ -3,5 +3,4 @@ import { ref } from 'vue'
 // 切换课程时保留用户的选择和参数。
 export const step = ref(0)
 export const threshold = ref(100)
-export const automatic = ref(true)
 export const skinRanges = ref({ Cb: { min: 77, max: 127 }, Cr: { min: 133, max: 173 } })
