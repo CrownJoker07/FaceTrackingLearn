@@ -28,7 +28,7 @@ const lesson = computed(() => lessons[step.value])
         <p class="next">{{ lesson.next }}</p>
       </article>
       <div class="controls">
-        <button aria-label="上一步" @click="step--">← 上一步</button>
+        <button aria-label="上一步" :disabled="step === 0" @click="step--">← 上一步</button>
         <button aria-label="下一步" :disabled="step === lessons.length - 1" @click="step++">下一步 →</button>
       </div>
     </aside>

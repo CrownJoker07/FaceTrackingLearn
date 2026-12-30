@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { step } from './composables/session'
-import Preface from './components/Preface.vue'
 import LessonPanel from './components/LessonPanel.vue'
 import LessonNav from './components/LessonNav.vue'
 import { lessons } from './lessons'
@@ -15,7 +14,7 @@ watchTracking()
   <main>
     <header>
       <h1>从零学面部追踪<span>：用眉毛控制游戏</span></h1>
-      <div v-if="step >= 0 || !status || canStart" class="camera-status">
+      <div class="camera-status">
         <div v-if="step === 0 && status" role="status">{{ status }}</div>
         <div v-else-if="!canStart" class="status" :class="{ ready: !status }">{{ status ? '等待画面' : '实时采集' }}</div>
         <button v-if="canStart" class="camera" @click="start">开启摄像头</button>
@@ -23,8 +22,7 @@ watchTracking()
     </header>
     <video ref="video" hidden autoplay muted playsinline></video>
     <LessonNav />
-    <Preface v-if="step === -1" />
-    <LessonPanel v-else-if="status && step !== 0" />
+    <LessonPanel v-if="status && step !== 0" />
     <component v-else :is="lessons[step].component" />
   </main>
 </template>
