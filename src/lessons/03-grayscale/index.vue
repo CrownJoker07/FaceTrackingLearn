@@ -1,60 +1,101 @@
 <script setup lang="ts">
-import { ref, useTemplateRef } from 'vue'
-import { toGrayscale } from './toGrayscale'
+import { ref } from 'vue'
+import { averageGray, weightedGray, renderAverage, toGrayscale } from './toGrayscale'
+import { splitChannels } from '../02-rgba/splitChannels'
 import PixelAxes from '../../components/PixelAxes.vue'
 import LessonPanel from '../../components/LessonPanel.vue'
 import { onFrame, width, height } from '../../composables/useCamera'
-import { samples } from '../../composables/session'
-import { point, pickPixel, column, row, pixelStyle } from '../01-pixel/pixel'
+import { pickPixel, column, row, pixelStyle } from '../01-pixel/pixel'
 
-const grayscale = useTemplateRef('grayscale')
-const readings = ref<number[]>([])
+const labels = ['平均灰度法', '加权灰度法', 'R', 'G', 'B']
+const primaries = ['纯红', '纯绿', '纯蓝'].map((name, i) => {
+  const rgb = [0, 0, 0]
+  rgb[i] = 255
+  return {
+    name, color: 'rgb(' + rgb.join(',') + ')',
+    average: averageGray(rgb[0], rgb[1], rgb[2]),
+    weighted: weightedGray(rgb[0], rgb[1], rgb[2]),
+  }
+})
+const planes = primaries.map(() => new ImageData(width, height))
+const average = new ImageData(width, height)
+const canvases: HTMLCanvasElement[] = []
 const pixel = ref<number[]>([])
-const gray = ref(0)
+const mean = ref(0)
+const weighted = ref(0)
 
-function samplePixel(event: MouseEvent) {
-  pickPixel(event)
-  if (samples.value.length === 2) samples.value = []
-  samples.value.push(point.value)
-}
-
-onFrame((frame) => {
-  const center = (row.value * width + column.value) * 4
-  pixel.value = Array.from(frame.data.subarray(center, center + 4))
+onFrame(frame => {
+  const i = (row.value * width + column.value) * 4
+  pixel.value = Array.from(frame.data.subarray(i, i + 3))
+  // 加权转换会覆盖原帧，先用原始 RGB 生成其余四幅图。
+  splitChannels(frame, planes)
+  renderAverage(frame, average)
   toGrayscale(frame)
-  grayscale.value!.getContext('2d')!.putImageData(frame, 0, 0)
-  gray.value = frame.data[center]
-  readings.value = samples.value.map(({ x, y }) => frame.data[(y * width + x) * 4])
+  mean.value = average.data[i]
+  weighted.value = frame.data[i]
+  const images = [average, frame, ...planes]
+  canvases.forEach((canvas, index) => canvas.getContext('2d')!.putImageData(images[index], 0, 0))
 })
 </script>
 
 <template>
   <LessonPanel>
     <template #stage>
-      <div class="frame step-3" :style="pixelStyle">
-        <canvas class="gray" @click="samplePixel" ref="grayscale" :width="width" :height="height"></canvas>
-        <PixelAxes :x="0" :y="0" />
-        <div v-for="(sample, i) in samples" :key="i" class="sample-point"
-          :style="{ left: (sample.x + 0.5) / width * 100 + '%', top: (sample.y + 0.5) / height * 100 + '%' }">{{ i + 1 }}</div>
-        <div v-if="!samples.length" class="marker"></div>
+      <div class="comparison" :style="pixelStyle">
+        <div v-for="(label, i) in labels" :key="label" :class="{ large: i < 2 }">
+          <div class="frame step-3">
+            <canvas :ref="el => canvases[i] = el as HTMLCanvasElement" class="gray" :aria-label="label"
+              :width="width" :height="height" @click="pickPixel"></canvas>
+            <PixelAxes v-if="i === 0" :x="0" :y="0" />
+            <div class="marker"></div>
+            <b>{{ label }}</b>
+          </div>
+        </div>
+        <div v-for="color in primaries" :key="color.name" class="primary">
+          <span><i :style="{ background: color.color }"></i>{{ color.name }}</span>
+          <span v-for="(value, method) in [color.average, color.weighted]" :key="method">
+            <i :style="{ background: 'rgb(' + [value, value, value].join(',') + ')' }"></i>
+            {{ method ? '加权' : '平均' }} {{ value }}
+          </span>
+        </div>
       </div>
     </template>
     <template #panel>
-      <div class="sample">
-        <div class="label">采样像素 <code>({{ column }}, {{ row }})</code></div>
-        <code class="formula">
-          {{ pixel[0] }} × 0.299 + {{ pixel[1] }} × 0.587<br>
-          + {{ pixel[2] }} × 0.114 ≈ <strong>{{ gray }}</strong>
-        </code>
+      <div v-if="pixel.length" class="sample">
+        <div class="label">采样位置 <code>({{ column }}, {{ row }})</code></div>
+        <div class="label">原色 RGB <i :style="{ background: 'rgb(' + pixel.join(',') + ')' }"></i>
+          <code>{{ pixel.join('，') }}</code>
+        </div>
+        <div class="label">平均灰度 <strong>{{ mean }}</strong></div>
+        <code>({{ pixel.join(' + ') }}) ÷ 3</code>
+        <div class="label">加权灰度 <strong>{{ weighted }}</strong></div>
+        <code>{{ pixel[0] }} × 0.299 + {{ pixel[1] }} × 0.587 + {{ pixel[2] }} × 0.114</code>
       </div>
-      <p v-if="samples.length" class="readings">
-        ① 眉毛 {{ readings[0] }}　② 额头 {{ readings[1] ?? '待选' }}
-      </p>
     </template>
   </LessonPanel>
 </template>
 
 <style scoped>
-.sample-point { color: #fff; text-indent: 20px; text-shadow: 0 1px 3px #000; font: bold 14px monospace; }
-.formula { line-height: 2; font-size: 14px; }
+.comparison {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: min(1cqw, 1.5cqh);
+  width: min(96cqw, 128cqh);
+  font-size: clamp(11px, 1.5cqw, 14px);
+}
+.comparison > div { grid-column: span 2; }
+.comparison > .large { grid-column: span 3; }
+.frame { width: 100%; }
+.frame b { position: absolute; z-index: 2; bottom: 4%; right: 3%; padding: 3px 6px; border-radius: 4px; background: #080c0ee6; pointer-events: none; }
+.primary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; text-align: center; }
+i { display: block; height: clamp(18px, 4cqh, 36px); border-radius: 3px; box-shadow: inset 0 0 0 1px #ffffff33; }
+.primary i { margin-bottom: 4px; }
+.sample i { width: 36px; height: 20px; margin: 0 10px 0 auto; }
+.sample > code { display: block; font-size: 14px; line-height: 1.6; margin: -8px 0 16px; }
+@container (max-width: 600px) {
+  .comparison { width: min(96cqw, 160cqh - 156px); }
+  .primary { grid-template-columns: 1fr; text-align: left; }
+  .primary span { display: flex; align-items: center; gap: 5px; }
+  .primary i { width: 27%; margin: 0; }
+}
 </style>

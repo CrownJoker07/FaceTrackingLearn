@@ -89,8 +89,8 @@ label[for="upper"] b, label[for="brow-threshold"] b { color: #ff943d; }
 .next { border-top: 1px solid var(--line); padding-top: 14px; color: #edf4f3; }
 .frame canvas, .channel { pointer-events: none; }
 .step-1 .original, .step-3 .gray, .step-20 .gray { pointer-events: auto; cursor: crosshair; z-index: 1; }
-.channel::after, .marker, .sample-point { position: absolute; pointer-events: none; z-index: 2; }
-.channel::after, .step-1 .marker, .step-3 .marker, .sample-point {
+.channel::after, .marker { position: absolute; pointer-events: none; z-index: 2; }
+.channel::after, .step-1 .marker, .step-3 .marker {
   content: ''; top: var(--y); left: var(--x); transform: translate(-50%, -50%);
   width: 12px; height: 12px; border-radius: 50%; outline: 2px solid var(--accent); box-shadow: 0 0 0 3px #091112aa;
 }
@@ -111,6 +111,7 @@ p { color: #b4c2c5; line-height: 1.8; margin: 0; }
   h1 span { font-size: 13px; }
   section { grid-template-columns: minmax(0, 1fr); margin: 12px 0; }
   .stage { height: min(71vw, 48dvh); }
+  .stage:has(.step-3) { min-height: 300px; }
   .stage:has(.step-5, .step-17) { min-height: 220px; }
   .stage:has(.step-6) { min-height: 420px; }
   aside { padding: 16px; gap: 16px; }
