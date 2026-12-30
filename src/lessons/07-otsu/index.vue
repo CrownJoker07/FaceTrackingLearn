@@ -10,22 +10,14 @@ import LessonPanel from '../../components/LessonPanel.vue'
 import { onFrame, width, height } from '../../composables/useCamera'
 
 const methods = [
-  { id: 'balance', name: '数量均衡', metric: '占比乘积', formula: 'w₀ × w₁',
-    question: '两组数量越接近，得分越高。',
-    example: '黑白各占 50%，得 0.25 分。换成 10% 和 90%，只得 0.09 分。',
-    reason: '可眉毛真的占了画面的一半吗？' },
-  { id: 'gap', name: '灰度差距', metric: '平均灰度差', formula: '|μ₁ − μ₀|',
-    question: '两组平均灰度相差越大，得分越高。',
-    example: '暗组平均灰度为 40，亮组为 180，相差 140，就得 140 分。',
-    reason: '如果只有一个特别黑的点，它也可能独占一组。' },
-  { id: 'within', name: '组内相似度', metric: '类内方差', formula: 'w₀ × σ₀² + w₁ × σ₁²',
-    question: '同组灰度越接近，得分越低。这次选最低分。',
-    example: '49 和 51 离均值 50 只差 1，40 和 60 却各差 10。把组内差值平方再取平均，得到方差 σ²，再按两组占比加权。',
-    reason: '灰度接近的头发和眉毛，仍可能被分在一起。' },
-  { id: 'between', name: '大津法', metric: '类间方差', formula: 'w₀ × w₁ × (μ₁ − μ₀)²',
-    question: '把占比乘积乘以灰度差的平方，选最高分。',
-    example: '均值相差 100 时，黑白各半得 2500 分。黑色只占 10% 时，得 900 分。',
-    reason: '总方差固定，类间方差最大时，类内方差最小。但背景也会影响结果。' },
+  { id: 'balance', name: '数量均衡', metric: '占比乘积',
+    rule: '黑色像素占比 × 白色像素占比，越大越好。' },
+  { id: 'gap', name: '灰度差距', metric: '平均灰度差',
+    rule: '亮组平均灰度减去暗组平均灰度，差值越大越好。' },
+  { id: 'within', name: '组内相似度', metric: '类内方差',
+    rule: '每个像素与本组平均灰度的差先平方，再对所有像素取平均，越小越好。' },
+  { id: 'between', name: '大津法', metric: '类间方差',
+    rule: '两组占比的乘积 × 两组平均灰度差的平方，越大越好。' },
 ] as const
 const method = ref<typeof methods[number]>(methods[0])
 const grayscale = useTemplateRef('grayscale')
@@ -45,14 +37,10 @@ const groups = computed(() => {
     const count = bins.reduce((sum, n) => sum + n, 0)
     const sum = bins.reduce((sum, n, i) => sum + (start + i) * n, 0)
     const mean = count ? sum / count : 0
-    const variance = count ? bins.reduce((s, n, i) => s + n * (start + i - mean) ** 2, 0) / count : 0
-    return { count, weight: count / (width * height), mean, variance }
+    return { weight: count / (width * height), mean }
   })
 })
-const balance = computed(() => groups.value[0].weight * groups.value[1].weight)
 const gap = computed(() => groups.value[1].mean - groups.value[0].mean)
-const within = computed(() => groups.value.reduce((s, g) => s + g.weight * g.variance, 0))
-const between = computed(() => balance.value * gap.value ** 2)
 let snapshot: ImageData
 let started = 0
 
@@ -136,40 +124,7 @@ onFrame(frame => {
       </div>
     </template>
     <template #panel>
-      <div class="sample" :class="{ scanning }">
-        <div :key="method.id" class="lesson">
-          <b>{{ method.name }} · {{ method.question }}</b>
-          <p>{{ method.example }}</p>
-          <table>
-            <thead><tr><th>分组</th><th>像素数</th><th>占比 w</th><th v-if="method.id !== 'balance'">均值 μ</th></tr></thead>
-            <tbody>
-              <tr v-for="(group, i) in groups" :key="i">
-                <th>{{ i ? '亮 ₁' : '暗 ₀' }}</th>
-                <td>{{ group.count.toLocaleString() }}</td>
-                <td>{{ (group.weight * 100).toFixed(1) }}%</td>
-                <td v-if="method.id !== 'balance'">{{ group.count ? group.mean.toFixed(1) : '—' }}</td>
-              </tr>
-            </tbody>
-          </table>
-          <div class="formula">{{ method.metric }} = {{ method.formula }}</div>
-          <template v-if="valid">
-            <div v-if="method.id === 'within'">
-              {{ groups[0].weight.toFixed(3) }} × {{ groups[0].variance.toFixed(1) }} +
-              {{ groups[1].weight.toFixed(3) }} × {{ groups[1].variance.toFixed(1) }}
-            </div>
-            <div v-else-if="method.id === 'between'">{{ balance.toFixed(4) }} × {{ gap.toFixed(2) }}²</div>
-            <div v-else-if="method.id === 'balance'">{{ groups[0].weight.toFixed(4) }} × {{ groups[1].weight.toFixed(4) }}</div>
-            <div v-else>{{ groups[1].mean.toFixed(2) }} − {{ groups[0].mean.toFixed(2) }}</div>
-            <strong>≈ {{ result.scores[active].toFixed(method.id === 'balance' ? 4 : 2) }} · 越{{ result.minimize ? '小' : '大' }}越好</strong>
-          </template>
-          <span v-else>{{ !result.first || result.first > result.last ? '整帧只有一种灰度，无法分组。' : '有一组为空，跳过此阈值。' }}</span>
-          <div v-if="valid && (method.id === 'within' || method.id === 'between')" class="partition">
-            总方差 {{ (within + between).toFixed(1) }} ≈ 类内 {{ within.toFixed(1) }} + 类间 {{ between.toFixed(1) }}
-            <div><i :style="{ width: within / (within + between) * 100 + '%' }"></i></div>
-          </div>
-          <p>{{ method.reason }}</p>
-        </div>
-      </div>
+      <div class="sample"><b>{{ method.name }}</b> · {{ method.rule }}</div>
     </template>
   </LessonPanel>
 </template>
@@ -198,30 +153,14 @@ onFrame(frame => {
 .search button:first-child { color: var(--accent); }
 .search button:disabled { opacity: .8; }
 .sample { margin-top: 14px; padding-top: 14px; }
-.lesson { font-size: 14px; line-height: 1.65; font-variant-numeric: tabular-nums; }
-table { width: 100%; text-align: right; font-size: 13px; margin: 8px 0; }
-th { color: #b4c2c5; font-weight: 400; }
-th:first-child { text-align: left; }
-.formula { font-size: 17px; color: var(--accent); }
-.partition { margin-top: 6px; font-size: 12px; color: #b4c2c5; }
-.partition div { height: 6px; border-radius: 4px; background: #ffda81; overflow: hidden; }
-.partition i { display: block; height: 100%; background: var(--accent); }
-.lesson p { font-size: 14px; margin-top: 8px; }
-.lesson > div, .lesson > strong { display: block; animation: reveal .4s ease-out backwards; }
-.lesson > div:nth-of-type(2) { animation-delay: .25s; }
-.lesson > div:nth-of-type(3) { animation-delay: .55s; }
-.lesson > div:nth-of-type(4) { animation-delay: .85s; }
-.lesson > strong { animation-delay: 1.1s; }
-.scanning .lesson > div, .scanning .lesson > strong { animation: none; }
 @keyframes grow { from { transform: scaleX(0); } }
 @keyframes converge { 0%, 20% { margin-left: 0; } 80%, 100% { margin-left: var(--dx); } }
-@keyframes reveal { from { opacity: 0; transform: translateY(4px); } }
 @container (max-width: 600px) {
   .methods { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
   .methods button { padding: 5px 0; }
   .step-7 { font-size: 12px; gap: 7px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .step-7 *, .lesson > div, .lesson > strong { animation: none; }
+  .step-7 * { animation: none; }
 }
 </style>
