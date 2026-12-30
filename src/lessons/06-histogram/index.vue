@@ -20,15 +20,11 @@ const total = width * height
 const mode = ref<'live' | 'playing' | 'frozen'>('live')
 const playing = computed(() => mode.value === 'playing')
 const progress = ref(0)
-const firstGray = ref(0)
 const peak = ref(0)
 let snapshot: ImageData
 let started = 0
-let first = 0
-let batch = 0
-let departed = 0
 let finishedAt = 0
-const flights = shallowRef<{ x: number, y: number, gray: number, focus: boolean }[]>([])
+const flights = shallowRef<{ x: number, y: number, gray: number }[]>([])
 
 function showBinary(frame: ImageData) {
   binarize(frame, threshold.value)
@@ -39,23 +35,19 @@ watch(threshold, () => {
   if (mode.value === 'frozen') showBinary(new ImageData(snapshot.data.slice(), width, height))
 })
 
-function play(event?: MouseEvent) {
+function play() {
   const canvas = grayscale.value!
-  const rect = canvas.getBoundingClientRect()
-  const x = event ? Math.min(width - 1, Math.floor((event.clientX - rect.left) * width / rect.width)) : width / 2
-  const y = event ? Math.min(height - 1, Math.floor((event.clientY - rect.top) * height / rect.height)) : height / 2
-  first = y * width + x
   snapshot = canvas.getContext('2d')!.getImageData(0, 0, width, height)
-  firstGray.value = snapshot.data[first * 4]
   peak.value = Math.max(...countGrayValues(snapshot))
   counts.value = new Uint32Array(256)
-  progress.value = batch = departed = 0
+  progress.value = 0
   started = performance.now()
   mode.value = 'playing'
 }
 
-// 先单独演示一个像素，再每 100 毫秒统计一批。每批只画 10 个代表点。
-const batchSize = Math.ceil(total / 50)
+// 从第一行向下扫描，每行抽一个像素演示飞行，落地时统计整行。
+const rowMs = 10
+const flightMs = 800
 function animate() {
   const now = performance.now()
   const ctx = grayscale.value!.getContext('2d')!
@@ -70,50 +62,31 @@ function animate() {
   const source = grayscale.value!.getBoundingClientRect()
   const target = histogram.value!.bars!.getBoundingClientRect()
   const origin = stage.value!.getBoundingClientRect()
+  const launched = Math.min(height, Math.floor(elapsed / rowMs) + 1)
+  const landed = Math.max(0, Math.floor((elapsed - flightMs) / rowMs) + 1)
+  ctx.clearRect(0, 0, width, launched)
+  const end = Math.min(landed, height) * width
+  if (end > progress.value) {
+    const next = counts.value.slice()
+    addPixels(snapshot, next, progress.value, end)
+    counts.value = next
+    progress.value = end
+  }
+
   const dots = []
-  if (elapsed >= 1450 && elapsed < 2650) {
-    dots.push({ gray: firstGray.value, focus: true,
-      x: target.left + (firstGray.value + 0.5) / 256 * target.width - origin.left,
-      y: target.bottom - origin.top })
+  for (let row = landed; row < launched; row++) {
+    const t = (elapsed - row * rowMs) / flightMs
+    // 相邻行错开取样，覆盖画面左右两侧。
+    const column = Math.floor(width * ((row * 0.61803398875) % 1))
+    const gray = snapshot.data[(row * width + column) * 4]
+    const x = source.left + (column + 0.5) / width * source.width
+    const y = source.top + (row + 0.5) / height * source.height
+    const destX = target.left + (gray + 0.5) / 256 * target.width
+    const destY = target.bottom - counts.value[gray] / peak.value * target.height
+    dots.push({ gray,
+      x: x + (destX - x) * t - origin.left,
+      y: y + (destY - y) * t * t - origin.top })
   }
-  const next = counts.value.slice()
-  for (let n = batch; n <= 50; n++) {
-    const start = n === 0 ? 0 : 1 + (n - 1) * batchSize
-    const end = n === 0 ? 1 : Math.min(total, start + batchSize)
-    const t = n === 0 ? elapsed / 1450 : (elapsed - 1900 - (n - 1) * 100) / 800
-    if (t < 0) break
-    // 起飞时只擦除画布，落地时仍从完整快照计数。
-    while (departed < end) {
-      const index = (first + departed) % total
-      const x = index % width
-      const length = Math.min(end - departed, width - x)
-      ctx.clearRect(x, Math.floor(index / width), length, 1)
-      departed += length
-    }
-    if (t >= 1) {
-      // 从选中位置开始，扫到末尾后回到图像开头，每个像素只计一次。
-      const from = (first + start) % total
-      const to = from + end - start
-      addPixels(snapshot, next, from, Math.min(total, to))
-      if (to > total) addPixels(snapshot, next, 0, to - total)
-      progress.value = end
-      batch++
-      continue
-    }
-    const size = n === 0 ? 1 : 10
-    for (let j = 0; j < size; j++) {
-      const index = (first + start + Math.floor((end - start) * j / size)) % total
-      const gray = snapshot.data[index * 4]
-      const x = source.left + (index % width + 0.5) / width * source.width
-      const y = source.top + (Math.floor(index / width) + 0.5) / height * source.height
-      const destX = target.left + (gray + 0.5) / 256 * target.width
-      const destY = target.bottom - next[gray] / peak.value * target.height
-      dots.push({ gray, focus: n === 0,
-        x: x + (destX - x) * t - origin.left,
-        y: y + (destY - y) * t * t - origin.top })
-    }
-  }
-  counts.value = next
   flights.value = dots
   if (progress.value === total) finishedAt = now
 }
@@ -133,18 +106,16 @@ onFrame((frame) => {
     <template #stage>
       <div ref="stage" class="frame step-6">
         <div class="images" :class="{ hidden: progress === total && playing }">
-          <div>灰度图<canvas @click="!playing && play($event)" ref="grayscale" aria-label="灰度图" :width="width" :height="height"></canvas></div>
+          <div>灰度图<canvas @click="!playing && play()" ref="grayscale" aria-label="灰度图" :width="width" :height="height"></canvas></div>
           <div v-if="playing" class="explain">
-            <strong>灰度 {{ firstGray }} · 已计入 {{ counts[firstGray].toLocaleString() }} 个</strong>
+            <strong>相同灰度的像素落在同一根柱子上</strong>
             <span>每落入一个像素，计数加 1</span>
             <span>动画抽样展示，统计全部像素</span>
           </div>
           <div v-show="!playing">二值图<canvas ref="binary" aria-label="二值图" :width="width" :height="height"></canvas></div>
         </div>
-        <div v-for="(dot, i) in flights" :key="i" class="dot" :class="{ focus: dot.focus }"
-          :style="{ left: dot.x + 'px', top: dot.y + 'px', background: 'rgb(' + [dot.gray, dot.gray, dot.gray].join(',') + ')' }">
-          <span v-if="dot.focus">{{ progress === 1 ? '+1' : dot.gray }}</span>
-        </div>
+        <div v-for="(dot, i) in flights" :key="i" class="dot"
+          :style="{ left: dot.x + 'px', top: dot.y + 'px', background: 'rgb(' + [dot.gray, dot.gray, dot.gray].join(',') + ')' }"></div>
         <GrayHistogram ref="histogram" :counting-peak="playing ? peak : undefined" :counts="counts" :threshold="threshold">
           <div class="regions" :class="{ hidden: playing }">
             <span>← 转为黑色</span>
@@ -224,6 +195,4 @@ b, .threshold strong { color: #ffbe70; }
 .progress { margin-top: 12px; }
 progress { display: block; width: 100%; height: 16px; margin-top: 8px; accent-color: var(--accent); }
 .dot { position: absolute; pointer-events: none; z-index: 4; width: 6px; height: 6px; transform: translate(-50%, -50%); outline: 1px solid var(--accent); }
-.focus { width: 16px; height: 16px; outline-width: 2px; }
-.focus span { position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); padding: 3px 6px; background: #081312; color: var(--accent); }
 </style>
