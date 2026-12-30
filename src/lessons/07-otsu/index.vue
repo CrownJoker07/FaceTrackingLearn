@@ -171,16 +171,11 @@ onFrame(frame => {
     </template>
     <template #panel>
       <div class="sample">
-        <b v-if="method.id === 'gap'">两组均值相差越大，眉毛和皮肤就分得越开吗？</b>
-        <template v-else-if="method.id === 'weighted'">
-          <b>把两组的像素占比相乘，给灰度差加权。</b>
-          <div class="products" aria-label="两组像素占比相乘">
-            <span>50% × 50%<strong>0.25</strong></span>
-            <span>10% × 90%<strong>0.09</strong></span>
-            <span>1% × 99%<strong>0.0099</strong></span>
-          </div>
-          <p>一组占比接近零，乘积就接近零，得分也随之降低。</p>
+        <template v-if="method.id === 'gap'">
+          <b>两组均值相差越大，眉毛和皮肤就分得越开吗？</b>
+          <p>组里的像素越少，一个极暗的点就越容易拉低整组的均值。</p>
         </template>
+        <b v-else-if="method.id === 'weighted'">把像素占比算进去，避免几个极暗的点单独成组就拿高分。</b>
         <template v-else-if="mode === 'gather'">
           <b>同组像素离均值有多远？</b>
           <p>例如灰度 40、50、60，均值是 50。直接相加，正负偏差会抵消。</p>
@@ -202,16 +197,17 @@ onFrame(frame => {
           <p v-if="mode === 'live'" class="action">点击「寻找最佳阈值」，观察二值图里的眉毛。</p>
           <p v-else-if="scanning">黄色箭头越长，两组均值相差越大。</p>
           <template v-else>
-            <p>只分出几个极暗的点，均值差也可能很大。其余像素都变白，眉毛就可能消失。</p>
-            <p class="action">评分忽略了每组有多少像素。试试「{{ methods[1].name }}」。</p>
+            <p>如果只有几个点变黑，眉毛和皮肤就可能一起变白。</p>
+            <p class="action">试试「{{ methods[1].name }}」。</p>
           </template>
         </template>
-        <p v-else-if="mode === 'rescore'" class="action">保留原阈值重新打分，稍后自动搜索。</p>
-        <template v-else-if="mode === 'frozen' && valid">
-          <p v-if="original && original !== active">原阈值 {{ original }} 得 {{ result.scores[original].toFixed(method.id === 'weighted' ? 4 : 2) }} 分，最佳阈值 {{ active }} 得 {{ result.scores[active].toFixed(2) }} 分。</p>
-          <p v-if="method.id === 'weighted'" class="action">（40，60）和（10，90）的均值都是 50。哪组更集中？点「{{ methods[2].name }}」。</p>
-          <p v-else class="action">看看二值图，眉毛和皮肤分开了吗？</p>
+        <template v-else-if="method.id === 'weighted'">
+          <p>占比和均值都看不出组内的灰度有多集中。</p>
+          <p class="action">（40，60）和（10，90）都有两个像素，均值都是 50。哪组更集中？</p>
         </template>
+        <p v-else-if="mode === 'rescore'" class="action">保留原阈值重新打分，稍后自动搜索。</p>
+        <p v-else-if="mode === 'frozen' && valid" class="action">看看二值图，眉毛和皮肤分开了吗？</p>
+        <p v-if="method.id !== 'gap' && mode === 'frozen' && original && original !== active">原阈值 {{ original }} 得 {{ result.scores[original].toFixed(method.id === 'weighted' ? 4 : 2) }} 分，最佳阈值 {{ active }} 得 {{ result.scores[active].toFixed(2) }} 分。</p>
       </div>
     </template>
   </LessonPanel>
@@ -255,8 +251,6 @@ onFrame(frame => {
 @keyframes grow { from { transform: scaleX(0); } }
 .sample p { margin-top: 10px; }
 .formula { color: #edf4f3; font-weight: 600; }
-.products { display: flex; justify-content: space-between; margin-top: 12px; font-size: 14px; text-align: center; }
-.products strong { display: block; margin-top: 4px; }
 @container (max-width: 600px) {
   .methods { gap: 4px; }
   .methods button { padding: 7px 0; font-size: clamp(11px, 3cqw, 12px); }
