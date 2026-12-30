@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { startCamera, drawCameraFrame } from './camera'
+import { drawYCbCr, rgbToYCbCr } from './yCbCr'
 import { drawChannels } from './drawChannels'
 import { arrowScale, drawOpticalFlow } from './opticalFlow'
 import { trackRegion } from './dynamicRoi'
@@ -68,6 +69,7 @@ const samples = ref<{ x: number, y: number }[]>([])
 const readings = ref<number[]>([])
 const status = ref('请允许浏览器访问摄像头。')
 const pixel = ref<number[]>([])
+const yCbCr = computed(() => rgbToYCbCr(pixel.value[0], pixel.value[1], pixel.value[2]))
 const gray = ref(0)
 const width = 640
 const height = 480
@@ -196,6 +198,7 @@ onMounted(async () => {
     const colorCtx = color.value.getContext('2d', { willReadFrequently: true })!
     const detailCtx = detail.value!.getContext('2d')!
     const channelContexts = [red, green, blue, alphaCanvas].map(canvas => canvas.value!.getContext('2d')!)
+    const planes = Array.from({ length: 3 }, () => new ImageData(width, height))
     const grayCtx = grayscale.value!.getContext('2d')!
     const drawGrayMatrix = createMatrixRenderer(matrix.value!)
     const plotCtx = projection.value!.getContext('2d')!
@@ -222,6 +225,12 @@ onMounted(async () => {
         return
       }
       const frame = drawCameraFrame(source, colorCtx)
+      if (step.value === 21) {
+        const i = (point.value.y * width + point.value.x) * 4
+        pixel.value = Array.from(frame.data.subarray(i, i + 4))
+        drawYCbCr(frame, channelContexts, planes)
+        return
+      }
       if (matching.value) {
         drawGrayscale(frame, grayCtx)
         if (template && origin.value) {
@@ -317,10 +326,10 @@ onUnmounted(stop)
         <p v-else-if="status" role="status">{{ status }}</p>
         <div class="frame" :style="{ '--x': (column + 0.5) / width * 100 + '%', '--y': (row + 0.5) / height * 100 + '%' }" :class="'step-' + step" v-show="step > 0 && !status">
           <canvas class="original" @click="pickPixel" ref="color" :width="width" :height="height"></canvas>
-          <div class="channel"><canvas ref="red" :width="width" :height="height"></canvas><b>R</b><PixelAxes :x="0" :y="0" /></div>
-          <div class="channel"><canvas ref="green" :width="width" :height="height"></canvas><b>G</b><PixelAxes :x="0" :y="0" /></div>
-          <div class="channel"><canvas ref="blue" :width="width" :height="height"></canvas><b>B</b><PixelAxes :x="0" :y="0" /></div>
-          <div class="channel"><canvas ref="alpha" :width="width" :height="height"></canvas><b>A</b><PixelAxes :x="0" :y="0" /></div>
+          <div class="channel"><canvas @click="pickPixel" ref="red" :width="width" :height="height"></canvas><b>{{ step === 21 ? 'RGB 原图' : 'R' }}</b><PixelAxes :x="0" :y="0" /></div>
+          <div class="channel"><canvas @click="pickPixel" ref="green" :width="width" :height="height"></canvas><b>{{ step === 21 ? 'Y 亮度' : 'G' }}</b><PixelAxes :x="0" :y="0" /></div>
+          <div class="channel"><canvas @click="pickPixel" ref="blue" :width="width" :height="height"></canvas><b>{{ step === 21 ? 'Cb 蓝色色差' : 'B' }}</b><PixelAxes :x="0" :y="0" /></div>
+          <div class="channel"><canvas @click="pickPixel" ref="alpha" :width="width" :height="height"></canvas><b>{{ step === 21 ? 'Cr 红色色差' : 'A' }}</b><PixelAxes :x="0" :y="0" /></div>
           <canvas class="gray" @click="pickPixel" ref="grayscale" :width="width" :height="height"></canvas>
           <canvas class="matrix" ref="matrix" :width="width * 3" :height="height * 3"
             aria-label="640 列 480 行灰度矩阵" @wheel.prevent="zoomAt" @dblclick="reset"
@@ -511,6 +520,16 @@ onUnmounted(stop)
             <strong>{{ darkCount.toLocaleString() }} 个像素</strong>
             <p>这些像素在二值图中显示为黑色。</p>
           </div>
+          <div v-else-if="step === 21 && !status" class="sample conversion">
+            <div class="label">采样像素 <code>({{ column }}, {{ row }})</code></div>
+            <template v-if="pixel.length">
+              <div class="label">RGB <code>[{{ pixel.slice(0, 3).join(', ') }}]</code></div>
+              <code>Y = 0.299 × {{ pixel[0] }} + 0.587 × {{ pixel[1] }} + 0.114 × {{ pixel[2] }} ≈ <strong>{{ yCbCr[0] }}</strong></code>
+              <code>Cb = 128 − 0.168736 × {{ pixel[0] }} − 0.331264 × {{ pixel[1] }} + 0.5 × {{ pixel[2] }} ≈ <strong>{{ yCbCr[1] }}</strong></code>
+              <code>Cr = 128 + 0.5 × {{ pixel[0] }} − 0.418688 × {{ pixel[1] }} − 0.081312 × {{ pixel[2] }} ≈ <strong>{{ yCbCr[2] }}</strong></code>
+              <div class="label">YCbCr <strong>[{{ yCbCr.join(', ') }}]</strong></div>
+            </template>
+          </div>
           <div v-else-if="step === 20 && !status" class="sample">
             <div class="label">橙框中心 <code>({{ point.x }}, {{ point.y }})</code></div>
             <template v-if="motion">
@@ -697,14 +716,17 @@ section { display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 29vw
 canvas, .channel { position: absolute; inset: 0; width: 100%; height: 100%; }
 canvas { image-rendering: pixelated; }
 .original, .gray, .matrix, .channel { opacity: 0; transition: opacity .55s, transform .85s cubic-bezier(.22,.75,.2,1); }
-.step-1 .original, .step-2 .channel, .step-3 .gray, .step-20 .gray, .step-4 .matrix { opacity: 1; }
+.step-1 .original, :is(.step-2, .step-21) .channel, .step-3 .gray, .step-20 .gray, .step-4 .matrix { opacity: 1; }
 .channel { transform: scale(.5); }
 .channel .axes { font-size: 22px; }
 .channel > b { position: absolute; bottom: 3%; right: 3%; padding: 6px 14px; background: #080c0ee6; border-radius: 8px; font: bold 28px monospace; }
-.step-2 .channel:nth-child(2) { transform: translate(-25.5%, -25.5%) scale(.49); }
-.step-2 .channel:nth-child(3) { transform: translate(25.5%, -25.5%) scale(.49); }
-.step-2 .channel:nth-child(4) { transform: translate(-25.5%, 25.5%) scale(.49); }
-.step-2 .channel:nth-child(5) { transform: translate(25.5%, 25.5%) scale(.49); }
+:is(.step-2, .step-21) .channel:nth-child(2) { transform: translate(-25.5%, -25.5%) scale(.49); }
+:is(.step-2, .step-21) .channel:nth-child(3) { transform: translate(25.5%, -25.5%) scale(.49); }
+:is(.step-2, .step-21) .channel:nth-child(4) { transform: translate(-25.5%, 25.5%) scale(.49); }
+:is(.step-2, .step-21) .channel:nth-child(5) { transform: translate(25.5%, 25.5%) scale(.49); }
+.step-21 .channel canvas { pointer-events: auto; cursor: crosshair; }
+.step-21 .channel > b { pointer-events: none; font-size: clamp(20px, 3cqw, 28px); }
+.conversion > code { display: block; margin-bottom: 12px; font-size: 14px; line-height: 1.6; }
 .step-3 .channel { transform: scale(1); }
 
 .matrix { pointer-events: none; image-rendering: auto; background: #090f10; }
