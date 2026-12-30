@@ -24,11 +24,13 @@ function alignGuides() {
   const cx = grid.left + grid.width / 2 - origin.left
   const cy = grid.top + grid.height / 2 - origin.top
   const halfCell = grid.width / 22
-  const direction = cy < y ? -1 : 1
-  const side = cx >= x ? 1 : -1
-  const bend = Math.max(0, Math.min(origin.width, x + side * 88))
+  const dx = cx - x
+  const dy = cy - y
+  const start = 8 / Math.hypot(dx, dy)
+  // 沿绿圈到放大图中心的直线，找到与图边缘的交点。
+  const edge = 0.5 / Math.max(Math.abs(dx) / grid.width, Math.abs(dy) / grid.height)
   paths.value = [
-    `M ${x + side * 8} ${y} C ${bend} ${y} ${cx} ${y} ${cx} ${cy - direction * halfCell}`,
+    `M ${x + dx * start} ${y + dy * start} L ${cx - dx * edge} ${cy - dy * edge}`,
     `M ${cx + halfCell} ${cy} H ${target.left - origin.left}`,
   ]
 }
