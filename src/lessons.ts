@@ -25,6 +25,7 @@ import Lesson23 from './lessons/23-cca/index.vue'
 import Lesson24 from './lessons/24-morphology/index.vue'
 import Lesson25 from './lessons/25-geometry/index.vue'
 import Lesson26 from './lessons/26-face-proportions/index.vue'
+import Lesson27 from './lessons/27-brow-localization/index.vue'
 
 export const lessons = [
   {
@@ -242,5 +243,13 @@ export const lessons = [
     why: '脸靠近镜头时，眉眼间距也会变大。以青框左上角为起点，横向按脸宽 W、纵向按脸高 H 计算偏移，四个小框就能随脸移动和缩放。',
     action: '正对镜头，慢慢靠近再后退。观察橙框能否覆盖眉毛、蓝框能否覆盖眼睛。试着歪头，看看固定比例的局限。',
     next: '比例只能估计大致范围。怎样在小框里找到眉毛的实际位置？',
+  },
+  {
+    component: Lesson27,
+    name: '眉毛精定位',
+    title: '眉毛在框内的哪一行？',
+    why: '左右眉框分别用大津法二值化。逐行数黑点，横条越长，这一行对眉毛中心的影响越大。把加权平均行号加上框顶坐标，就得到原图里的 y。',
+    action: '慢慢抬眉，观察橙框内的青线和下方投影。画面左右各算一次，y 越小，位置越高。',
+    next: '阴影、镜框也可能变黑。怎样判断青线是否真的跟着眉毛移动？',
   },
 ]
