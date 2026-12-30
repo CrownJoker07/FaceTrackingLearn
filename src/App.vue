@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { startCamera, drawCameraFrame } from './camera'
 import { drawChannels } from './drawChannels'
+import { arrowScale, drawOpticalFlow } from './opticalFlow'
 import { trackRegion } from './dynamicRoi'
 import { matchTemplate, searchRadius } from './templateMatching'
 import { calculateSad } from './sad'
@@ -70,6 +71,14 @@ const pixel = ref<number[]>([])
 const gray = ref(0)
 const width = 640
 const height = 480
+const motion = shallowRef<ReturnType<typeof drawOpticalFlow>>()
+let previousFrame: ImageData | undefined
+let lastVideoFrame = -1
+watch(step, () => {
+  previousFrame = undefined
+  motion.value = undefined
+  lastVideoFrame = -1
+})
 const sadReference = useTemplateRef('sadReference')
 let referenceFrame: ImageData | null = null
 const sad = ref(0)
@@ -201,6 +210,17 @@ onMounted(async () => {
     function update() {
       animation = requestAnimationFrame(update)
       if (step.value === 0) return
+      if (step.value === 20) {
+        // 屏幕刷新可能快于摄像头，避免把同一视频帧和自己比较。
+        const frameNumber = source.getVideoPlaybackQuality().totalVideoFrames
+        if (frameNumber > 0 && frameNumber === lastVideoFrame) return
+        lastVideoFrame = frameNumber
+        const current = drawCameraFrame(source, colorCtx)
+        drawGrayscale(current, grayCtx)
+        if (previousFrame) motion.value = drawOpticalFlow(grayCtx, previousFrame, current, point.value)
+        previousFrame = current
+        return
+      }
       const frame = drawCameraFrame(source, colorCtx)
       if (matching.value) {
         drawGrayscale(frame, grayCtx)
@@ -305,7 +325,7 @@ onUnmounted(stop)
           <canvas class="matrix" ref="matrix" :width="width * 3" :height="height * 3"
             aria-label="640 列 480 行灰度矩阵" @wheel.prevent="zoomAt" @dblclick="reset"
             @pointerdown="startDrag" @pointermove="pan" @lostpointercapture="endDrag"></canvas>
-          <PixelAxes v-if="step === 1 || step === 3 || matching || (step >= 8 && step <= 16)" :x="0" :y="0" />
+          <PixelAxes v-if="step === 1 || step === 3 || step === 20 || matching || (step >= 8 && step <= 16)" :x="0" :y="0" />
           <PixelAxes v-if="step === 4" :x="view.x" :y="view.y" />
           <template v-if="step === 3">
             <div v-for="(sample, i) in samples" :key="i" class="sample-point"
@@ -491,6 +511,18 @@ onUnmounted(stop)
             <strong>{{ darkCount.toLocaleString() }} 个像素</strong>
             <p>这些像素在二值图中显示为黑色。</p>
           </div>
+          <div v-else-if="step === 20 && !status" class="sample">
+            <div class="label">橙框中心 <code>({{ point.x }}, {{ point.y }})</code></div>
+            <template v-if="motion">
+              <div class="label">水平 Δx <code>{{ motion.dx.toFixed(2) }} px</code></div>
+              <div class="label">垂直 Δy <code>{{ motion.dy.toFixed(2) }} px</code></div>
+              <div class="label">帧间距离 <strong>{{ motion.distance.toFixed(2) }} px</strong></div>
+              <code>距离 = √(Δx² + Δy²)</code>
+            </template>
+            <p v-else-if="motion === null">无法可靠估计。请点选眉梢等纹理明显的位置，放慢动作。</p>
+            <p v-else>等待下一帧…</p>
+            <p>向右、向下为正。箭头放大 {{ arrowScale }} 倍，小于 0.3 px 时隐藏。</p>
+          </div>
           <div v-else-if="matching && !status" class="sample">
             <div class="label">橙色虚线 · 搜索范围 <code>±{{ searchRadius }} px</code></div>
             <template v-if="origin && match">
@@ -665,7 +697,7 @@ section { display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 29vw
 canvas, .channel { position: absolute; inset: 0; width: 100%; height: 100%; }
 canvas { image-rendering: pixelated; }
 .original, .gray, .matrix, .channel { opacity: 0; transition: opacity .55s, transform .85s cubic-bezier(.22,.75,.2,1); }
-.step-1 .original, .step-2 .channel, .step-3 .gray, .step-4 .matrix { opacity: 1; }
+.step-1 .original, .step-2 .channel, .step-3 .gray, .step-20 .gray, .step-4 .matrix { opacity: 1; }
 .channel { transform: scale(.5); }
 .channel .axes { font-size: 22px; }
 .channel > b { position: absolute; bottom: 3%; right: 3%; padding: 6px 14px; background: #080c0ee6; border-radius: 8px; font: bold 28px monospace; }
@@ -815,7 +847,7 @@ label[for="upper"] b, label[for="brow-threshold"] b { color: #ff943d; }
 .action { color: var(--accent); }
 .next { border-top: 1px solid var(--line); padding-top: 14px; color: #edf4f3; }
 .frame canvas, .channel { pointer-events: none; }
-.step-1 .original, .step-3 .gray { pointer-events: auto; cursor: crosshair; z-index: 1; }
+.step-1 .original, .step-3 .gray, .step-20 .gray { pointer-events: auto; cursor: crosshair; z-index: 1; }
 
 .detail { position: absolute; bottom: 4%; right: 4%; width: min(22%, 155px); aspect-ratio: 1; pointer-events: none; z-index: 2; outline: 2px solid var(--accent); }
 .detail::before, .detail::after { content: ''; position: absolute; inset: 0; z-index: 1; }
