@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { startCamera, drawCameraFrame } from './camera'
+import { drawSkinMasks } from './skinDetection'
 import { drawYCbCr, rgbToYCbCr } from './yCbCr'
 import { drawChannels } from './drawChannels'
 import { arrowScale, drawOpticalFlow } from './opticalFlow'
@@ -69,6 +70,13 @@ const samples = ref<{ x: number, y: number }[]>([])
 const readings = ref<number[]>([])
 const status = ref('请允许浏览器访问摄像头。')
 const pixel = ref<number[]>([])
+const skinRanges = ref({ Cb: { min: 77, max: 127 }, Cr: { min: 133, max: 173 } })
+const skinSample = ref<boolean[]>([])
+const channelLabels = computed(() => {
+  if (step.value === 22) return ['RGB 原图', 'Cb 范围', 'Cr 范围', '肤色候选']
+  if (step.value === 21) return ['RGB 原图', 'Y 亮度', 'Cb 蓝色色差', 'Cr 红色色差']
+  return channels
+})
 const yCbCr = computed(() => rgbToYCbCr(pixel.value[0], pixel.value[1], pixel.value[2]))
 const gray = ref(0)
 const width = 640
@@ -225,10 +233,15 @@ onMounted(async () => {
         return
       }
       const frame = drawCameraFrame(source, colorCtx)
-      if (step.value === 21) {
+      if (step.value === 21 || step.value === 22) {
         const i = (point.value.y * width + point.value.x) * 4
         pixel.value = Array.from(frame.data.subarray(i, i + 4))
-        drawYCbCr(frame, channelContexts, planes)
+        if (step.value === 22) {
+          drawSkinMasks(frame, channelContexts, planes, skinRanges.value)
+          skinSample.value = planes.map(mask => mask.data[i] === 255)
+        } else {
+          drawYCbCr(frame, channelContexts, planes)
+        }
         return
       }
       if (matching.value) {
@@ -326,10 +339,10 @@ onUnmounted(stop)
         <p v-else-if="status" role="status">{{ status }}</p>
         <div class="frame" :style="{ '--x': (column + 0.5) / width * 100 + '%', '--y': (row + 0.5) / height * 100 + '%' }" :class="'step-' + step" v-show="step > 0 && !status">
           <canvas class="original" @click="pickPixel" ref="color" :width="width" :height="height"></canvas>
-          <div class="channel"><canvas @click="pickPixel" ref="red" :width="width" :height="height"></canvas><b>{{ step === 21 ? 'RGB 原图' : 'R' }}</b><PixelAxes :x="0" :y="0" /></div>
-          <div class="channel"><canvas @click="pickPixel" ref="green" :width="width" :height="height"></canvas><b>{{ step === 21 ? 'Y 亮度' : 'G' }}</b><PixelAxes :x="0" :y="0" /></div>
-          <div class="channel"><canvas @click="pickPixel" ref="blue" :width="width" :height="height"></canvas><b>{{ step === 21 ? 'Cb 蓝色色差' : 'B' }}</b><PixelAxes :x="0" :y="0" /></div>
-          <div class="channel"><canvas @click="pickPixel" ref="alpha" :width="width" :height="height"></canvas><b>{{ step === 21 ? 'Cr 红色色差' : 'A' }}</b><PixelAxes :x="0" :y="0" /></div>
+          <div class="channel"><canvas @click="pickPixel" ref="red" :width="width" :height="height"></canvas><b>{{ channelLabels[0] }}</b><PixelAxes :x="0" :y="0" /></div>
+          <div class="channel"><canvas @click="pickPixel" ref="green" :width="width" :height="height"></canvas><b>{{ channelLabels[1] }}</b><PixelAxes :x="0" :y="0" /></div>
+          <div class="channel"><canvas @click="pickPixel" ref="blue" :width="width" :height="height"></canvas><b>{{ channelLabels[2] }}</b><PixelAxes :x="0" :y="0" /></div>
+          <div class="channel"><canvas @click="pickPixel" ref="alpha" :width="width" :height="height"></canvas><b>{{ channelLabels[3] }}</b><PixelAxes :x="0" :y="0" /></div>
           <canvas class="gray" @click="pickPixel" ref="grayscale" :width="width" :height="height"></canvas>
           <canvas class="matrix" ref="matrix" :width="width * 3" :height="height * 3"
             aria-label="640 列 480 行灰度矩阵" @wheel.prevent="zoomAt" @dblclick="reset"
@@ -519,6 +532,26 @@ onUnmounted(stop)
             <div class="label">橙线左侧 · 灰度 &lt; {{ threshold }}</div>
             <strong>{{ darkCount.toLocaleString() }} 个像素</strong>
             <p>这些像素在二值图中显示为黑色。</p>
+          </div>
+          <div v-else-if="step === 22 && !status" class="sample skin">
+            <div class="label">采样像素 <code>({{ column }}, {{ row }})</code></div>
+            <div v-for="(range, name, index) in skinRanges" :key="name" class="skin-range">
+              <div class="label">
+                <code>{{ name }} = {{ yCbCr[index + 1] }}</code>
+                <strong v-if="skinSample[index]">通过</strong><span v-else>未通过</span>
+              </div>
+              <label class="slider">下限
+                <input type="range" :aria-label="name + ' 下限'" min="0" :max="range.max" v-model.number="range.min">
+                <output>{{ range.min }}</output>
+              </label>
+              <label class="slider">上限
+                <input type="range" :aria-label="name + ' 上限'" :min="range.min" max="255" v-model.number="range.max">
+                <output>{{ range.max }}</output>
+              </label>
+            </div>
+            <div class="label">Cb 且 Cr
+              <strong v-if="skinSample[2]">白色 · 肤色候选</strong><span v-else>黑色 · 排除</span>
+            </div>
           </div>
           <div v-else-if="step === 21 && !status" class="sample conversion">
             <div class="label">采样像素 <code>({{ column }}, {{ row }})</code></div>
@@ -716,16 +749,18 @@ section { display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 29vw
 canvas, .channel { position: absolute; inset: 0; width: 100%; height: 100%; }
 canvas { image-rendering: pixelated; }
 .original, .gray, .matrix, .channel { opacity: 0; transition: opacity .55s, transform .85s cubic-bezier(.22,.75,.2,1); }
-.step-1 .original, :is(.step-2, .step-21) .channel, .step-3 .gray, .step-20 .gray, .step-4 .matrix { opacity: 1; }
+.step-1 .original, :is(.step-2, .step-21, .step-22) .channel, .step-3 .gray, .step-20 .gray, .step-4 .matrix { opacity: 1; }
 .channel { transform: scale(.5); }
 .channel .axes { font-size: 22px; }
 .channel > b { position: absolute; bottom: 3%; right: 3%; padding: 6px 14px; background: #080c0ee6; border-radius: 8px; font: bold 28px monospace; }
-:is(.step-2, .step-21) .channel:nth-child(2) { transform: translate(-25.5%, -25.5%) scale(.49); }
-:is(.step-2, .step-21) .channel:nth-child(3) { transform: translate(25.5%, -25.5%) scale(.49); }
-:is(.step-2, .step-21) .channel:nth-child(4) { transform: translate(-25.5%, 25.5%) scale(.49); }
-:is(.step-2, .step-21) .channel:nth-child(5) { transform: translate(25.5%, 25.5%) scale(.49); }
-.step-21 .channel canvas { pointer-events: auto; cursor: crosshair; }
-.step-21 .channel > b { pointer-events: none; font-size: clamp(20px, 3cqw, 28px); }
+:is(.step-2, .step-21, .step-22) .channel:nth-child(2) { transform: translate(-25.5%, -25.5%) scale(.49); }
+:is(.step-2, .step-21, .step-22) .channel:nth-child(3) { transform: translate(25.5%, -25.5%) scale(.49); }
+:is(.step-2, .step-21, .step-22) .channel:nth-child(4) { transform: translate(-25.5%, 25.5%) scale(.49); }
+:is(.step-2, .step-21, .step-22) .channel:nth-child(5) { transform: translate(25.5%, 25.5%) scale(.49); }
+:is(.step-21, .step-22) .channel canvas { pointer-events: auto; cursor: crosshair; }
+:is(.step-21, .step-22) .channel > b { pointer-events: none; font-size: clamp(20px, 3cqw, 28px); }
+.skin-range { margin-bottom: 20px; }
+.skin-range output { min-width: 3ch; text-align: right; }
 .conversion > code { display: block; margin-bottom: 12px; font-size: 14px; line-height: 1.6; }
 .step-3 .channel { transform: scale(1); }
 
