@@ -5,6 +5,7 @@ const props = defineProps<{
   scores: Float64Array, first: number, last: number, best: number | null,
   threshold: number, name: string, minimize: boolean, scanning: boolean
 }>()
+const digits = computed(() => props.name === '占比乘积' ? 4 : 2)
 const peak = computed(() => Math.max(...props.scores))
 function y(t: number) {
   return peak.value ? 100 - props.scores[t] / peak.value * 100 : 100
@@ -21,8 +22,14 @@ const points = computed(() => {
   <div class="variance">
     <div class="caption">
       <span>{{ name }} · 越{{ minimize ? '小' : '大' }}越好</span>
-      <span v-if="best !== null">{{ scanning ? '暂优' : '最优' }} {{ scores[best].toFixed(name === '占比乘积' ? 4 : 2) }} · 阈值 {{ best }}</span>
-      <span v-else>{{ scanning ? '等待有效分组' : '单一灰度，无法分组' }}</span>
+      <span v-if="!scanning && best !== null">最佳阈值 {{ best }} · 最佳得分 {{ scores[best].toFixed(digits) }}</span>
+      <span v-else-if="!scanning">单一灰度，无法分组</span>
+    </div>
+    <div v-if="scanning" class="scores">
+      <span>当前阈值<strong>{{ threshold }} / 255</strong></span>
+      <span>当前得分<strong>{{ threshold >= first && threshold <= last ? scores[threshold].toFixed(digits) : '跳过' }}</strong></span>
+      <span>目前最佳阈值<strong>{{ best ?? '—' }}</strong></span>
+      <span>最佳得分<strong>{{ best === null ? '—' : scores[best].toFixed(digits) }}</strong></span>
     </div>
     <div class="curve">
       <svg viewBox="0 0 256 100" preserveAspectRatio="none" role="img" :aria-label="name + '随阈值变化的曲线'">
@@ -39,6 +46,9 @@ const points = computed(() => {
 .variance { margin: 0 14px 0 58px; font-size: 12px; color: #b4c2c5; font-variant-numeric: tabular-nums; }
 .caption, .ticks { display: flex; justify-content: space-between; }
 .caption { margin: 0 0 10px -52px; }
+.scores { display: grid; grid-template-columns: repeat(4, 1fr); margin: 0 0 12px -52px; }
+.scores strong { display: block; color: #ffbe70; font-size: clamp(13px, 1.7cqw, 17px); }
+.scores span:nth-child(n+3) strong { color: #ffda81; }
 .curve { position: relative; height: 10cqh; border: solid #637579; border-width: 0 0 1px 1px; color: var(--accent); }
 svg { width: 100%; height: 100%; overflow: visible; }
 i { position: absolute; inset-block: 0; border-left: 2px dashed #ffbe70; }

@@ -17,7 +17,7 @@ const lesson = computed(() => lessons[step.value])
       <article :key="step">
         <small>{{ step === 0 ? '学习目标' : '步骤 ' + String(step).padStart(2, '0') }}</small>
         <h2>{{ lesson.title }}</h2>
-        <p>{{ lesson.goal }}</p>
+        <p class="goal">{{ lesson.goal }}</p>
         <p class="action">{{ lesson.action }}</p>
         <slot v-if="!status" name="panel" />
         <p class="finding">{{ lesson.finding }}</p>
@@ -36,6 +36,7 @@ const lesson = computed(() => lessons[step.value])
 </template>
 
 <style scoped>
+.goal { white-space: pre-line; }
 .finding { margin-top: 16px; }
 ol { padding-left: 1.5em; line-height: 1.9; }
 li::marker { color: var(--accent); }

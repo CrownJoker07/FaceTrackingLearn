@@ -11,21 +11,21 @@ import { onFrame, width, height } from '../../composables/useCamera'
 
 const methods = [
   { id: 'balance', name: '数量均衡', metric: '占比乘积', formula: 'w₀ × w₁',
-    question: '黑白像素各占一半，好吗？',
-    example: '100 个像素分成 50 和 50，两个占比相乘得 0.25。分成 10 和 90，只得 0.09。数量越接近，乘积越大。',
-    reason: '假如只有 5 个像素属于眉毛，选出 50 个黑点，至少有 45 个不是眉毛。换成比较灰度呢？' },
+    question: '两组数量越接近，得分越高。',
+    example: '黑白各占 50%，得 0.25 分。换成 10% 和 90%，只得 0.09 分。',
+    reason: '可眉毛真的占了画面的一半吗？' },
   { id: 'gap', name: '灰度差距', metric: '平均灰度差', formula: '|μ₁ − μ₀|',
-    question: '两组的平均灰度相差越大越好吗？',
-    example: '两组平均灰度是 40 和 180，相差 140。图上两条均值线离得越远，得分越高。',
-    reason: '一个很黑的点就可能单独成组，拉大差距。其余的眉毛和皮肤却还混在一起。组内的灰度也该比一比。' },
+    question: '两组平均灰度相差越大，得分越高。',
+    example: '暗组平均灰度为 40，亮组为 180，相差 140，就得 140 分。',
+    reason: '如果只有一个特别黑的点，它也可能独占一组。' },
   { id: 'within', name: '组内相似度', metric: '类内方差', formula: 'w₀ × σ₀² + w₁ × σ₁²',
-    question: '同一组里的灰度有多接近？',
-    example: '40 和 60、49 和 51，平均都是 50。前一对各差 10，后一对只差 1。把差值平方再取平均，方差分别是 100 和 1。',
-    reason: '两组方差按像素占比加权，就是类内方差。越小，组内越相似。但灰度接近的头发和眉毛仍会分到一起。' },
+    question: '同组灰度越接近，得分越低。这次选最低分。',
+    example: '49 和 51 离均值 50 只差 1，40 和 60 却各差 10。把组内差值平方再取平均，得到方差 σ²，再按两组占比加权。',
+    reason: '灰度接近的头发和眉毛，仍可能被分在一起。' },
   { id: 'between', name: '大津法', metric: '类间方差', formula: 'w₀ × w₁ × (μ₁ − μ₀)²',
-    question: '怎样兼顾两组的数量和灰度差距？',
-    example: '假设均值都相差 100。两组各占一半，得分为 0.25 × 100² = 2500。若一组只占 1%，得分就降到 99。',
-    reason: '同一帧的总方差固定。类间方差越大，类内方差就越小。大津法选最高分，但若背景占了大半画面，分开的可能是人和背景。' },
+    question: '把占比乘积乘以灰度差的平方，选最高分。',
+    example: '均值相差 100 时，黑白各半得 2500 分。黑色只占 10% 时，得 900 分。',
+    reason: '总方差固定，类间方差最大时，类内方差最小。但背景也会影响结果。' },
 ] as const
 const method = ref<typeof methods[number]>(methods[0])
 const grayscale = useTemplateRef('grayscale')
@@ -138,7 +138,7 @@ onFrame(frame => {
     <template #panel>
       <div class="sample" :class="{ scanning }">
         <div :key="method.id" class="lesson">
-          <b>{{ method.question }}</b>
+          <b>{{ method.name }} · {{ method.question }}</b>
           <p>{{ method.example }}</p>
           <table>
             <thead><tr><th>分组</th><th>像素数</th><th>占比 w</th><th v-if="method.id !== 'balance'">均值 μ</th></tr></thead>
@@ -180,7 +180,7 @@ onFrame(frame => {
 .methods { margin: 0; }
 .methods button { font-size: clamp(12px, 1.7cqw, 15px); background: #121a1d; }
 .methods button[aria-pressed=true] { background: #12322f; }
-.step-7 canvas { position: static; display: block; width: min(100%, 52cqh, calc(95cqh - 380px)); height: auto; margin: 6px auto 0; }
+.step-7 canvas { position: static; display: block; width: min(100%, 50cqh, calc(95cqh - 438px)); height: auto; margin: 6px auto 0; }
 .step-7 :deep(.plot) { height: 13cqh; }
 .step-7 b { color: #ffbe70; }
 .guide { position: relative; height: 36px; margin-bottom: 5px; }
