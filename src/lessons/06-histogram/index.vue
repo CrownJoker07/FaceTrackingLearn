@@ -26,6 +26,8 @@ let snapshot: ImageData
 let started = 0
 let first = 0
 let batch = 0
+let departed = 0
+let finishedAt = 0
 const flights = shallowRef<{ x: number, y: number, gray: number, focus: boolean }[]>([])
 
 function showBinary(frame: ImageData) {
@@ -47,7 +49,7 @@ function play(event?: MouseEvent) {
   firstGray.value = snapshot.data[first * 4]
   peak.value = Math.max(...countGrayValues(snapshot))
   counts.value = new Uint32Array(256)
-  progress.value = batch = 0
+  progress.value = batch = departed = 0
   started = performance.now()
   mode.value = 'playing'
 }
@@ -55,7 +57,16 @@ function play(event?: MouseEvent) {
 // 先单独演示一个像素，再每 100 毫秒统计一批。每批只画 10 个代表点。
 const batchSize = Math.ceil(total / 50)
 function animate() {
-  const elapsed = performance.now() - started
+  const now = performance.now()
+  const ctx = grayscale.value!.getContext('2d')!
+  if (progress.value === total) {
+    if (now - finishedAt >= 1500) {
+      ctx.putImageData(snapshot, 0, 0)
+      mode.value = 'frozen'
+    }
+    return
+  }
+  const elapsed = now - started
   const source = grayscale.value!.getBoundingClientRect()
   const target = histogram.value!.bars!.getBoundingClientRect()
   const origin = stage.value!.getBoundingClientRect()
@@ -71,6 +82,14 @@ function animate() {
     const end = n === 0 ? 1 : Math.min(total, start + batchSize)
     const t = n === 0 ? elapsed / 1450 : (elapsed - 1900 - (n - 1) * 100) / 800
     if (t < 0) break
+    // 起飞时只擦除画布，落地时仍从完整快照计数。
+    while (departed < end) {
+      const index = (first + departed) % total
+      const x = index % width
+      const length = Math.min(end - departed, width - x)
+      ctx.clearRect(x, Math.floor(index / width), length, 1)
+      departed += length
+    }
     if (t >= 1) {
       // 从选中位置开始，扫到末尾后回到图像开头，每个像素只计一次。
       const from = (first + start) % total
@@ -96,7 +115,7 @@ function animate() {
   }
   counts.value = next
   flights.value = dots
-  if (progress.value === total) mode.value = 'frozen'
+  if (progress.value === total) finishedAt = now
 }
 
 onFrame((frame) => {
@@ -113,7 +132,7 @@ onFrame((frame) => {
   <LessonPanel>
     <template #stage>
       <div ref="stage" class="frame step-6">
-        <div class="images">
+        <div class="images" :class="{ hidden: progress === total && playing }">
           <div>灰度图<canvas @click="!playing && play($event)" ref="grayscale" aria-label="灰度图" :width="width" :height="height"></canvas></div>
           <div v-if="playing" class="explain">
             <strong>灰度 {{ firstGray }} · 已计入 {{ counts[firstGray].toLocaleString() }} 个</strong>
@@ -135,7 +154,8 @@ onFrame((frame) => {
           <div class="split" :class="{ hidden: playing }" :style="{ '--cut': threshold / 256 * 100 + '%' }"></div>
         </GrayHistogram>
         <div v-if="playing" class="progress">
-          已统计 {{ progress.toLocaleString() }} / {{ total.toLocaleString() }} 个像素
+          <span v-if="progress === total">直方图记录每种灰度有多少个像素，不记录它们的位置。</span>
+          <span v-else>已统计 {{ progress.toLocaleString() }} / {{ total.toLocaleString() }} 个像素</span>
           <progress :value="progress" :max="total"></progress>
         </div>
         <div v-else class="threshold">
