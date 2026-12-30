@@ -21,6 +21,7 @@ import Lesson19 from './lessons/19-dynamic-roi/index.vue'
 import Lesson20 from './lessons/20-optical-flow/index.vue'
 import Lesson21 from './lessons/21-ycbcr/index.vue'
 import Lesson22 from './lessons/22-skin-detection/index.vue'
+import Lesson23 from './lessons/23-cca/index.vue'
 
 export const lessons = [
   {
@@ -206,5 +207,13 @@ export const lessons = [
     why: '分别检查 Cb 和 Cr。白色表示通过，黑色表示排除。两个范围都满足的像素，才会在右下图中变白。',
     action: '点击脸颊，再点背景。调节上下限，观察哪些区域被保留。肤色和光照不同，合适的范围也会变。',
     next: '相近颜色的物体也可能被选中。怎样去掉零散的白点？',
+  },
+  {
+    component: Lesson23,
+    name: '连通域分析',
+    title: '哪一片肤色可能是脸？',
+    why: '连通域分析（CCA）从一个白点出发，向上下左右找相邻白点，直到整片标完。给每片编号，按白点数量选出最大的一片。',
+    action: '青框由这片区域最左、最右、最上、最下的像素决定。把手靠近脸颊，观察两片肤色连在一起时框怎么变。',
+    next: '手、脖子和背景也可能入框。只看面积还不够，能用形状筛选吗？',
   },
 ]
