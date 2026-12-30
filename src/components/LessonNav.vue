@@ -13,6 +13,7 @@ watch(step, () => {
 
 <template>
   <nav ref="stepNav" aria-label="演示步骤">
+    <button :aria-current="step === -1 ? 'page' : undefined" @click="step = -1">前言</button>
     <button v-for="(item, index) in lessons" :key="item.name"
       :aria-current="step === index ? 'step' : undefined" @click="step = index">
       <b>{{ String(index).padStart(2, '0') }}</b>{{ item.name }}

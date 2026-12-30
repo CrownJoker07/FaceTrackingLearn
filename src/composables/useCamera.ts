@@ -1,4 +1,5 @@
-import { inject, onBeforeUnmount, onMounted, provide, ref, useTemplateRef, type InjectionKey } from 'vue'
+import { step } from './session'
+import { watch, inject, onBeforeUnmount, onMounted, provide, ref, useTemplateRef, type InjectionKey } from 'vue'
 import { startCamera, stopCamera, toyMode, drawCameraFrame } from './camera'
 
 export const width = 640
@@ -73,11 +74,12 @@ export function useCamera() {
     }
   }
 
-  onMounted(async () => {
+  // 首次离开前言时再申请摄像头，避免权限弹窗打断阅读。
+  watch(step, () => {
     window.addEventListener('pagehide', close)
     window.addEventListener('pageshow', restore)
-    await prepareCamera()
-  })
+    void prepareCamera()
+  }, { once: true })
 
   async function prepareCamera() {
     if (!toyMode) return start()
