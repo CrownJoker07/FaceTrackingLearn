@@ -4,7 +4,7 @@ import { countGrayValues } from './histogram'
 import { otsu } from './otsu'
 import { drawBinary } from './drawBinary'
 
-interface Region {
+export interface Region {
   x: number
   y: number
   width: number
