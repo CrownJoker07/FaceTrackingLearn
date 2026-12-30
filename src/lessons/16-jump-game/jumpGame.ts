@@ -1,15 +1,22 @@
-import { reactive } from 'vue'
+import { computed, reactive } from 'vue'
 
 export function useJumpGame() {
   const playerX = 90
   const size = 30
-  const obstacleWidth = 26
+  const obstacleWidth = 54
+  const obstacles = [
+    { x: 620, height: 34, label: '加班' },
+    { x: 1010, height: 40, label: '内耗' },
+    { x: 1400, height: 46, label: '焦虑' },
+  ]
   const game = reactive({
     phase: 'ready',
     score: 0,
     height: 0,
-    obstacles: [{ x: 620, height: 34 }, { x: 1010, height: 48 }],
+    distance: 0,
   })
+  // 最后一块障碍的右边缘就是跨年线。
+  const finishX = computed(() => obstacles[obstacles.length - 1].x + obstacleWidth - game.distance)
   let velocity = 0
   let lastTime = 0
 
@@ -17,15 +24,14 @@ export function useJumpGame() {
     game.phase = 'ready'
     game.score = 0
     game.height = 0
-    game.obstacles[0].x = 620
-    game.obstacles[1].x = 1010
+    game.distance = 0
     velocity = 0
     lastTime = 0
   }
 
   function jump() {
-    if (game.phase === 'over') resetGame()
-    if (game.height > 0) return
+    if (game.phase === 'over' || game.phase === 'won') resetGame()
+    if (game.height > 0 || game.score === obstacles.length) return
     game.phase = 'running'
     velocity = 480
   }
@@ -42,19 +48,20 @@ export function useJumpGame() {
     game.height = Math.max(0, game.height + velocity * dt)
     if (game.height === 0 && velocity < 0) velocity = 0
 
-    for (const obstacle of game.obstacles) {
-      const oldRight = obstacle.x + obstacleWidth
-      obstacle.x -= 240 * dt
-      const right = obstacle.x + obstacleWidth
-      if (obstacle.x < playerX + size && right > playerX && game.height < obstacle.height) {
+    game.distance += 240 * dt
+    const obstacle = obstacles[game.score]
+    if (obstacle) {
+      const left = obstacle.x - game.distance
+      const right = left + obstacleWidth
+      if (left < playerX + size && right > playerX && game.height < obstacle.height) {
         game.phase = 'over'
         return
       }
-      // 只有障碍右边缘越过角色左边缘的那一帧得分。
-      if (oldRight > playerX && right <= playerX) game.score++
-      if (right < 0) obstacle.x += 780
+      // 得分后只检查下一个烦恼，最后一跳落地才通关。
+      if (right <= playerX) game.score++
     }
+    if (game.score === obstacles.length && game.height === 0) game.phase = 'won'
   }
 
-  return { game, playerX, size, obstacleWidth, jump, advanceGame, resetGame }
+  return { game, obstacles, finishX, playerX, size, obstacleWidth, jump, advanceGame, resetGame }
 }
