@@ -43,17 +43,17 @@ onMounted(() => {
 watch([column, row], alignGuides, { flush: 'post' })
 onBeforeUnmount(() => observer.disconnect())
 
-const channels = ['R', 'G', 'B', 'A']
-const rgba = shallowRef(new Uint8ClampedArray(4))
+const channels = ['R', 'G', 'B']
+const rgb = shallowRef(new Uint8ClampedArray(3))
 const swatch = computed(() => {
-  const [r, g, b, a] = rgba.value
-  return `rgba(${r}, ${g}, ${b}, ${a / 255})`
+  const [r, g, b] = rgb.value
+  return `rgb(${r}, ${g}, ${b})`
 })
 
 onFrame((frame) => {
   // 放大图的中心和通道读数都取自当前帧的同一个像素。
   const index = (row.value * width + column.value) * 4
-  rgba.value = frame.data.subarray(index, index + 4)
+  rgb.value = frame.data.subarray(index, index + 3)
   const colorCtx = color.value!.getContext('2d')!
   colorCtx.putImageData(frame, 0, 0)
   const detailCtx = detail.value!.getContext('2d')!
@@ -82,8 +82,8 @@ onFrame((frame) => {
         <div class="channels">
           <div v-for="(channel, i) in channels" :key="channel" class="component">
             <b>{{ channel }}</b>
-            <code>{{ rgba[i] }}</code>
-            <div class="track"><div :style="{ width: rgba[i] / 255 * 100 + '%' }"></div></div>
+            <code>{{ rgb[i] }}</code>
+            <div class="track"><div :style="{ width: rgb[i] / 255 * 100 + '%' }"></div></div>
           </div>
         </div>
         <span>局部放大</span><span>单个像素</span><span>通道分解</span>
@@ -169,9 +169,9 @@ onFrame((frame) => {
   .zoom.raised { top: 4%; }
   .channels::before { width: 16px; }
 }
-.component:nth-last-child(4) { color: #ff8686; }
-.component:nth-last-child(3) { color: #86eda5; }
-.component:nth-last-child(2) { color: #86baff; }
+.component:nth-child(1) { color: #ff8686; }
+.component:nth-child(2) { color: #86eda5; }
+.component:nth-child(3) { color: #86baff; }
 .component code { color: #edf4f3; text-align: right; }
 .track { height: 6px; border-radius: 4px; background: #304044; overflow: hidden; }
 .track div { height: 100%; background: currentColor; }
