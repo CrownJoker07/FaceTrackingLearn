@@ -1,4 +1,4 @@
-import type { Region } from './roi'
+import type { Region } from '../08-roi/roi'
 
 export const searchRadius = 16
 

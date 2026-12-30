@@ -1,6 +1,5 @@
 // Lucas–Kanade 光流：假设窗口内的像素一起平移，移动前后亮度近似不变。
-const radius = 10
-export const arrowScale = 6
+export const radius = 10
 
 export function estimateFlow(before: ImageData, after: ImageData, x: number, y: number) {
   const { width, height, data: a } = before
@@ -52,41 +51,4 @@ export function estimateFlow(before: ImageData, after: ImageData, x: number, y: 
     if (Math.hypot(sx, sy) < 0.03) break
   }
   return { dx, dy, distance: Math.hypot(dx, dy) }
-}
-
-export function drawOpticalFlow(ctx: CanvasRenderingContext2D, before: ImageData, after: ImageData, point: { x: number, y: number }) {
-  function arrow(x: number, y: number, motion: ReturnType<typeof estimateFlow>) {
-    if (!motion || motion.distance < 0.3) return
-    ctx.save()
-    ctx.translate(x, y)
-    ctx.rotate(Math.atan2(motion.dy, motion.dx))
-    const length = motion.distance * arrowScale
-    const tip = Math.min(5, length / 2)
-    ctx.beginPath()
-    ctx.moveTo(0, 0)
-    ctx.lineTo(length, 0)
-    ctx.lineTo(length - tip, -tip)
-    ctx.moveTo(length, 0)
-    ctx.lineTo(length - tip, tip)
-    ctx.stroke()
-    ctx.restore()
-  }
-
-  ctx.save()
-  ctx.lineWidth = 2
-  ctx.shadowBlur = 3
-  ctx.shadowColor = '#000'
-  ctx.strokeStyle = '#63efda'
-  for (let y = 16; y < before.height; y += 32) {
-    for (let x = 16; x < before.width; x += 32) {
-      arrow(x, y, estimateFlow(before, after, x, y))
-    }
-  }
-  const { x, y } = point
-  const selected = estimateFlow(before, after, x, y)
-  ctx.strokeStyle = '#ff943d'
-  ctx.strokeRect(x - radius, y - radius, radius * 2 + 1, radius * 2 + 1)
-  arrow(x, y, selected)
-  ctx.restore()
-  return selected
 }

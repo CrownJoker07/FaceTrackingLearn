@@ -7,8 +7,7 @@ export function rgbToYCbCr(r: number, g: number, b: number) {
   return [Math.round(y), Math.min(255, Math.round(cb)), Math.min(255, Math.round(cr))]
 }
 
-export function drawYCbCr(frame: ImageData, contexts: CanvasRenderingContext2D[], images: ImageData[]) {
-  contexts[0].putImageData(frame, 0, 0)
+export function splitYCbCr(frame: ImageData, images: ImageData[]) {
   const { data } = frame
   for (let i = 0; i < data.length; i += 4) {
     const values = rgbToYCbCr(data[i], data[i + 1], data[i + 2])
@@ -19,5 +18,4 @@ export function drawYCbCr(frame: ImageData, contexts: CanvasRenderingContext2D[]
       out[i + 3] = data[i + 3]
     }
   }
-  images.forEach((image, i) => contexts[i + 1].putImageData(image, 0, 0))
 }

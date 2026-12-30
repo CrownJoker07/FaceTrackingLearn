@@ -1,8 +1,4 @@
 import { ref } from 'vue'
-import { drawGrayscale } from './drawGrayscale'
-import { countGrayValues } from './histogram'
-import { otsu } from './otsu'
-import { drawBinary } from './drawBinary'
 
 export interface Region {
   x: number
@@ -49,23 +45,12 @@ export function useRegion(width: number, height: number) {
   return { region, begin, select, end }
 }
 
-export function drawRegion(
-  source: CanvasRenderingContext2D,
-  region: Region,
-  color: CanvasRenderingContext2D,
-  gray: CanvasRenderingContext2D,
-  binary: CanvasRenderingContext2D,
-) {
+export function cropRegion(frame: ImageData, region: Region) {
   const { x, y, width, height } = region
-  for (const { canvas } of [color, gray, binary]) {
-    if (canvas.width !== width) canvas.width = width
-    if (canvas.height !== height) canvas.height = height
+  const crop = new ImageData(width, height)
+  for (let row = 0; row < height; row++) {
+    const offset = ((y + row) * frame.width + x) * 4
+    crop.data.set(frame.data.subarray(offset, offset + width * 4), row * width * 4)
   }
-
-  const crop = source.getImageData(x, y, width, height)
-  color.putImageData(crop, 0, 0)
-  drawGrayscale(crop, gray)
-  const { threshold } = otsu(countGrayValues(crop))
-  drawBinary(crop, binary, threshold ?? 0)
-  return { threshold, binaryFrame: crop }
+  return crop
 }
