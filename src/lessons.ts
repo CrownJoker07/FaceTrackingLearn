@@ -22,6 +22,7 @@ import Lesson20 from './lessons/20-optical-flow/index.vue'
 import Lesson21 from './lessons/21-ycbcr/index.vue'
 import Lesson22 from './lessons/22-skin-detection/index.vue'
 import Lesson23 from './lessons/23-cca/index.vue'
+import Lesson24 from './lessons/24-morphology/index.vue'
 
 export const lessons = [
   {
@@ -214,6 +215,14 @@ export const lessons = [
     title: '哪一片肤色可能是脸？',
     why: '连通域分析（CCA）从一个白点出发，向上下左右找相邻白点，直到整片标完。给每片编号，按白点数量选出最大的一片。',
     action: '青框由这片区域最左、最右、最上、最下的像素决定。把手靠近脸颊，观察两片肤色连在一起时框怎么变。',
-    next: '手、脖子和背景也可能入框。只看面积还不够，能用形状筛选吗？',
+    next: '零散白点和肤色内部的黑洞会干扰分组。怎样先清理掩膜？',
+  },
+  {
+    component: Lesson24,
+    name: '形态学处理',
+    title: '怎样去掉白点、填补小黑洞？',
+    why: '看每个像素周围的 3 × 3 方格。腐蚀要求全部为白，白区会缩小。膨胀只需一个白点，白区就会扩大。',
+    action: '先腐蚀再膨胀叫开运算，能去掉小白点。接着先膨胀再腐蚀叫闭运算，能填小黑洞。比较青框和原来的橙框。',
+    next: '相邻的白区也可能连在一起。除了面积，能用形状筛选人脸吗？',
   },
 ]
