@@ -39,6 +39,12 @@ const threshold = ref(100)
 const counts = shallowRef(new Uint32Array(256))
 const darkCount = computed(() => counts.value.subarray(0, threshold.value).reduce((sum, n) => sum + n, 0))
 const step = ref(0)
+const stepNav = useTemplateRef('stepNav')
+watch(step, () => {
+  const nav = stepNav.value!
+  const active = nav.querySelector<HTMLButtonElement>('[aria-current]')!
+  nav.scrollLeft = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2
+}, { flush: 'post' })
 const automatic = ref(true)
 const result = computed(() => otsu(counts.value))
 const activeThreshold = computed(() =>
@@ -274,7 +280,7 @@ onUnmounted(stop)
       <div class="status" :class="{ ready: !status }">{{ status ? '等待画面' : '实时采集' }}</div>
     </header>
     <video ref="video" hidden autoplay muted playsinline></video>
-    <nav aria-label="演示步骤">
+    <nav ref="stepNav" aria-label="演示步骤">
       <button v-for="(item, index) in lessons" :key="item.name"
         :aria-current="step === index ? 'step' : undefined" @click="step = index">
         <b>{{ String(index).padStart(2, '0') }}</b>{{ item.name }}
@@ -628,11 +634,20 @@ h1 span { color: #a3b4b7; font-size: 18px; font-weight: 400; }
 .status, small, strong, button[aria-current] { color: var(--accent); }
 .status { font-size: 13px; color: #a3b4b7; }
 .ready::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: var(--accent); }
-nav { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+nav {
+  position: relative;
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #39484a transparent;
+}
+@media (prefers-reduced-motion: no-preference) {
+  nav { scroll-behavior: smooth; }
+}
 button { cursor: pointer; font: inherit; color: inherit; border: 0; background: transparent; }
 button:disabled { opacity: .45; cursor: default; }
 button:enabled:hover { background: #203033; }
-nav button { padding: 14px 0; border-bottom: 2px solid var(--line); color: #97a9ad; }
+nav button { flex: 1 0 auto; white-space: nowrap; padding: 14px 20px; border-bottom: 2px solid var(--line); color: #97a9ad; }
 nav b, small, code, .values { font-family: ui-monospace, monospace; }
 nav b { margin-right: 12px; font-size: 13px; }
 nav button[aria-current] { border-color: #327c70; }
@@ -827,13 +842,12 @@ p { color: #b4c2c5; line-height: 1.8; margin: 0; }
   header { min-height: 68px; }
   h1 { display: block; font-size: 17px; }
   h1 span { font-size: 13px; }
-  nav button { font-size: clamp(11px, 3vw, 13px); }
-  nav b { display: block; margin: 0 0 4px; }
+  nav button { font-size: 14px; padding: 12px 14px; }
+  nav b { margin-right: 8px; }
   section { grid-template-columns: minmax(0, 1fr); margin: 12px 0; }
   .stage { height: min(71vw, 48dvh); }
   .stage:has(.step-5, .step-17) { min-height: 220px; }
   .stage:has(.step-6) { min-height: 420px; }
-  nav { grid-auto-flow: row; grid-template-columns: repeat(4, 1fr); }
   aside { padding: 16px; gap: 16px; }
   .sample { margin-top: 14px; padding-top: 12px; }
 }
