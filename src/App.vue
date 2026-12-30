@@ -6,6 +6,7 @@ import { drawGrayscale } from './drawGrayscale'
 import { createMatrixRenderer, useMatrixView } from './formatGrayMatrix'
 import { drawBinary } from './drawBinary'
 import { countGrayValues } from './histogram'
+import { useJumpGame } from './jumpGame'
 import { isRisingEdge } from './edgeDetection'
 import { updateBrowState } from './hysteresis'
 import { isBrowRaised } from './browThreshold'
@@ -80,6 +81,8 @@ const upper = ref(5)
 const lower = ref(2)
 const entryThreshold = computed(() => step.value >= 14 ? upper.value : browThreshold.value)
 const raised = ref<boolean | null>(null)
+const { game, playerX, size, obstacleWidth, jump, advanceGame, resetGame } = useJumpGame()
+watch([step, reference], resetGame)
 const jumps = ref(0)
 watch([step, reference], () => { jumps.value = 0 })
 watch([step, latest, entryThreshold, lower], (_, [previousStep]) => {
@@ -90,8 +93,9 @@ watch([step, latest, entryThreshold, lower], (_, [previousStep]) => {
   } else {
     raised.value = step.value === 13 ? isBrowRaised(value, browThreshold.value) : null
   }
-  if (step.value === 15 && previousStep === 15 && isRisingEdge(prior, raised.value)) {
-    jumps.value++
+  if (step.value === previousStep && isRisingEdge(prior, raised.value)) {
+    if (step.value === 15) jumps.value++
+    if (step.value === 16) jump()
   }
 })
 const chartLimit = computed(() => step.value >= 13
@@ -177,6 +181,7 @@ onMounted(async () => {
           }
         }
         if (step.value >= 12) sample(relative.value)
+        if (step.value === 16) advanceGame(performance.now(), relative.value !== null)
         return
       }
       const center = (row.value * width + column.value) * 4
@@ -304,7 +309,30 @@ onUnmounted(stop)
             </div>
           </template>
         </div>
-        <div v-if="step === 15 && !status" class="signal jump-demo">
+        <div v-if="step === 16 && !status" class="signal game">
+          <div class="jump-score">
+            <span v-if="!reference">框选眉眼并校准</span>
+            <span v-else-if="relative === null">信号丢失 · 暂停</span>
+            <span v-else-if="game.phase === 'over'">碰撞！放松后抬眉重试</span>
+            <span v-else>{{ game.phase === 'ready' ? '抬眉开始' : '越过障碍 +1' }}</span>
+            <strong>得分 {{ game.score }}</strong>
+          </div>
+          <svg viewBox="0 0 720 176" role="img" aria-label="抬眉控制方块跳过障碍">
+            <path d="M0 148L80 84L132 119L224 52L326 131L415 87L482 121L585 45L720 148Z" fill="#142d32"/>
+            <path d="M0 148L132 110L232 144L386 96L514 138L666 103L720 125V148Z" fill="#204146"/>
+            <path d="M0 148H720" stroke="#63efda" stroke-width="2"/>
+            <path d="M0 161H720" stroke="#39615f" stroke-dasharray="12 16" :stroke-dashoffset="-game.obstacles[0].x"/>
+            <g :transform="'translate(' + playerX + ' ' + (148 - size - game.height) + ')'">
+              <rect :width="size" :height="size" rx="6" :fill="game.phase === 'over' ? '#ff726e' : 'var(--accent)'"/>
+              <path d="M12 9v6M21 9v6" stroke="#09181b" stroke-width="3"/>
+            </g>
+            <g v-for="(block, i) in game.obstacles" :key="i" :transform="'translate(' + block.x + ' ' + (148 - block.height) + ')'">
+              <rect :width="obstacleWidth" :height="block.height" fill="#ff943d"/>
+              <path d="M5 16L13 8L21 16" stroke="#65381a" stroke-width="3" fill="none"/>
+            </g>
+          </svg>
+        </div>
+        <div v-else-if="step === 15 && !status" class="signal jump-demo">
           <div class="jump-score">上升沿 · 0 → 1 <strong>跳跃 {{ jumps }} 次</strong></div>
           <div class="ground">
             <div :key="jumps" class="jumper" :class="{ jumping: jumps > 0 }"></div>
@@ -406,7 +434,7 @@ onUnmounted(stop)
                 <label class="label" for="lower">退出阈值 ≤ <b class="release">{{ lower }} px</b></label>
                 <input id="lower" type="range" min="0" :max="upper - 1" v-model.number="lower">
               </template>
-              <template v-else-if="step === 15">
+              <template v-else-if="step >= 15">
                 <div class="label">进入 / 退出阈值 <code>{{ upper }} / {{ lower }} px</code></div>
                 <code>上次为 0 且这次为 1 → 跳跃</code>
               </template>
@@ -593,15 +621,17 @@ canvas { image-rendering: pixelated; }
 .modes [aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
 .stage:has(:is(.step-8, .step-9)) { min-height: 360px; }
 :is(.step-8, .step-9) { width: min(94cqw, 90cqh); margin-bottom: 26cqh; }
-:is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14, .step-15) .original { opacity: 1; }
-:is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14, .step-15) .channel, :is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14, .step-15) .gray, :is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14, .step-15) .matrix { display: none; }
-:is(.step-11, .step-12, .step-13, .step-14, .step-15) .roi-box { box-shadow: none; }
-:is(.step-11, .step-12, .step-13, .step-14, .step-15) .eye-box { border-color: #8abaff; }
-:is(.step-11, .step-12, .step-13, .step-14, .step-15) .eye-box .brow-line { background: #8abaff; }
-:is(.step-11, .step-12, .step-13, .step-14, .step-15) .distance { pointer-events: none; }
-.stage:has(.step-12, .step-13, .step-14, .step-15) { min-height: 440px; }
-.step-12, .step-13, .step-14, .step-15 { width: min(94cqw, 84cqh); margin-bottom: 34cqh; }
+:is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14, .step-15, .step-16) .original { opacity: 1; }
+:is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14, .step-15, .step-16) .channel, :is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14, .step-15, .step-16) .gray, :is(.step-8, .step-9, .step-10, .step-11, .step-12, .step-13, .step-14, .step-15, .step-16) .matrix { display: none; }
+:is(.step-11, .step-12, .step-13, .step-14, .step-15, .step-16) .roi-box { box-shadow: none; }
+:is(.step-11, .step-12, .step-13, .step-14, .step-15, .step-16) .eye-box { border-color: #8abaff; }
+:is(.step-11, .step-12, .step-13, .step-14, .step-15, .step-16) .eye-box .brow-line { background: #8abaff; }
+:is(.step-11, .step-12, .step-13, .step-14, .step-15, .step-16) .distance { pointer-events: none; }
+.stage:has(.step-12, .step-13, .step-14, .step-15, .step-16) { min-height: 440px; }
+.step-12, .step-13, .step-14, .step-15, .step-16 { width: min(94cqw, 84cqh); margin-bottom: 34cqh; }
 .signal { position: absolute; bottom: 2%; width: 92%; font-size: 12px; color: #a8babc; text-align: right; }
+.game svg { display: block; width: 100%; height: 27cqh; background: #0e1d23; }
+.game .jump-score { margin-bottom: 4px; }
 .jump-score { display: flex; justify-content: space-between; font-size: 15px; }
 .ground { height: 22cqh; margin-bottom: 2cqh; border-bottom: 2px solid #59706e; display: flex; justify-content: center; align-items: end; }
 .jumper { width: 8cqh; aspect-ratio: 1; border-radius: 22%; background: var(--accent); position: relative; }
