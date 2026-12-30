@@ -25,9 +25,9 @@ nav {
   position: relative;
   display: flex;
   overflow-x: auto;
-  scrollbar-width: thin;
-  scrollbar-color: #39484a transparent;
+  scrollbar-width: none;
 }
+nav::-webkit-scrollbar { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   nav { scroll-behavior: smooth; }
 }
