@@ -42,9 +42,9 @@ onFrame((frame) => {
     <template #panel>
       <div class="sample">
         <div class="label">视野中心 <code>({{ column }}, {{ row }})</code></div>
-        <code>matrix[{{ row }}][{{ column }}] = <strong>{{ gray }}</strong></code>
+        <div class="label">灰度值 <strong>{{ gray }}</strong></div>
+        <div class="label">缩放比例 <code>{{ view.zoom.toFixed(1) }}×</code></div>
       </div>
-      <strong>{{ view.zoom.toFixed(1) }}×</strong>
     </template>
   </LessonPanel>
 </template>
