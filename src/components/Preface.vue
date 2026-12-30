@@ -5,12 +5,15 @@ import { step } from '../composables/session'
 <template>
   <div class="preface">
     <div class="intro">
-      <h2><span>AI 时代，</span><wbr>我们应该怎样学习？</h2>
-      <p>请 AI 写一个抬眉就能跳的游戏，也许只要一句话。<br>
-        可关掉一盏灯，角色就不跳了。你会从哪里查起？</p>
-      <p>这次，让 AI 帮我们把每个问题做成一个小实验。<br>
-        从一个像素开始，先猜结果，再动手验证。</p>
-      <p>AI 可以帮你写代码。每一次实验，都是你自己在找答案。</p>
+      <h2><span>AI 时代，</span><wbr>我们为什么还要学习？</h2>
+      <p>如果只是想做一个用眉毛控制的游戏，直接交给 AI 就好了。<br>
+        那我们为什么还要从一个像素开始学起？</p>
+      <p>因为我们有时想要的，不仅仅是一个结果。<br>
+        我们还会好奇，计算机明明只能看到一堆数字，它究竟是怎么知道我们抬眉了？</p>
+      <p>过去，满足这样的好奇心，可能需要翻阅大量书籍、博客，学习数学知识，搭建开发环境。<br>
+        而今天，我们可以让 AI 把这些抽象的知识，变成一个个可以亲手操作的实验。</p>
+      <p><strong>AI 降低了创造的门槛，也可以降低理解世界的门槛。</strong><br>
+        让我们从一个像素开始。</p>
       <button @click="step = 0">开始探索 <span aria-hidden="true">→</span></button>
     </div>
   </div>
@@ -41,7 +44,8 @@ button span { margin-left: 12px; }
   p:nth-of-type(1) { animation-delay: .12s; }
   p:nth-of-type(2) { animation-delay: .24s; }
   p:nth-of-type(3) { animation-delay: .36s; }
-  button { animation-delay: .48s; }
+  p:nth-of-type(4) { animation-delay: .48s; }
+  button { animation-delay: .60s; }
 }
 @keyframes reveal {
   from { opacity: 0; transform: translateY(8px); }
