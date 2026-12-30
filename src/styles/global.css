@@ -112,7 +112,8 @@ p { color: #b4c2c5; line-height: 1.8; margin: 0; }
   section { grid-template-columns: minmax(0, 1fr); margin: 12px 0; }
   .stage { height: min(71vw, 48dvh); }
   .stage:has(.step-3) { min-height: 300px; }
-  .stage:has(.step-5, .step-17) { min-height: 220px; }
+  .stage:has(.step-5) { min-height: 300px; }
+  .stage:has(.step-17) { min-height: 220px; }
   .stage:has(.step-6) { min-height: 420px; }
   aside { padding: 16px; gap: 16px; }
   .sample { margin-top: 14px; padding-top: 12px; }
