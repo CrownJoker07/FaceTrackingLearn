@@ -99,21 +99,21 @@ onFrame(frame => {
     </template>
     <template #panel>
       <div class="sample">
-        <b>用 4 个像素试一试</b>
-        <p>数字是灰度。橙线放在哪儿，能把相近的灰度分到一起？</p>
+        <b>哪条橙线把眉毛和皮肤分开了？</b>
+        <div class="example labels"><span>灰度值</span><span>眉毛</span><span>皮肤</span></div>
         <div class="example" v-for="cut in [40, 100]" :key="cut">
           <span>阈值 {{ cut }}</span>
           <span v-for="g in [30, 50, 150, 160]" :key="g" :class="{ cut: g === (cut === 40 ? 50 : 150) }"
             :style="{ background: 'rgb(' + g + ' ' + g + ' ' + g + ')', color: g < 128 ? 'white' : 'black' }">{{ g }}</span>
         </div>
-        <p>选 40，灰度 50 和 160 都变白。选 100，每组内只差 10。</p>
-        <b>一组里有上万个像素，怎么算？</b>
-        <p>看每个像素离本组均值有多远。比如 30 和 50 的均值是 40，偏差 −10 和 +10 会抵消，所以先平方再平均。</p>
-        <strong>暗组方差 = (10² + 10²) ÷ 2 = 100</strong>
-        <p>把全图每个像素的偏差平方后一起平均，就是组内方差。它越小，同组像素越相似。</p>
-        <p>阈值 40 得到 1850，阈值 100 只得到 62.5，所以这两种分法里选 100。</p>
-        <p v-if="scanning" class="action">橙线逐个试阈值，黄点记住目前最低的组内方差。空组跳过。</p>
-        <p v-else-if="mode === 'done'" class="action">选出组内方差最小的阈值，这就是大津法。切换手选和自动，看看眉毛分出来了吗？</p>
+        <p>选 40，浅色眉毛（50）混进了皮肤组。选 100，两个眉毛像素都留在黑色组。</p>
+        <b>计算机不知道哪格是眉毛，怎么选？</b>
+        <p>看每个灰度离本组均值有多远。选 100 时，两组均值是 40 和 155，四个像素分别相差 10、10、5、5。</p>
+        <p>把这些距离平方再平均，就是<strong>组内方差</strong>。</p>
+        <strong>（10² + 10² + 5² + 5²）÷ 4 = 62.5</strong>
+        <p>阈值 40 的组内方差是 1850，比 62.5 大，所以选 100。</p>
+        <p v-if="scanning" class="action">橙线逐个试阈值，黄点标出目前最低的组内方差。</p>
+        <p v-else-if="mode === 'done'" class="action">大津法选组内方差最小的阈值。对同一张图，这也让组间方差最大。</p>
       </div>
     </template>
   </LessonPanel>
@@ -133,5 +133,6 @@ input { margin: 0 7px 0 51px; accent-color: #ffbe70; min-width: 0; }
 .sample { margin-top: 14px; padding-top: 14px; }
 .sample p { margin: 8px 0; line-height: 1.6; }
 .example { display: grid; grid-template-columns: 72px repeat(4, 1fr); gap: 6px; margin: 6px 0; font-size: 14px; line-height: 32px; text-align: center; }
+.labels span:not(:first-child) { grid-column: span 2; color: var(--accent); }
 .example .cut { box-shadow: -4px 0 #ffbe70; }
 </style>
