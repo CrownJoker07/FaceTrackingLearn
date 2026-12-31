@@ -11,16 +11,11 @@ import LessonPanel from '../../components/LessonPanel.vue'
 import { onFrame, width, height } from '../../composables/useCamera'
 import { threshold } from '../../composables/session'
 
-const act = ref(1)
-const prompts = [
-  '橙线移到哪里，能让两个眉毛像素都变黑、皮肤都变白？',
-  '要比较两种分法，先看哪种能让同组的灰度更接近。',
-  '同一张图，换个阈值，哪些差异会变，哪些不变？',
-]
+const teaching = ref(false)
 const grayscale = useTemplateRef('grayscale')
 const binary = useTemplateRef('binary')
 const counts = shallowRef(new Uint32Array(256))
-const mode = ref<'live' | 'manual' | 'search' | 'done'>('live')
+const mode = ref<'live' | 'search' | 'done'>('live')
 const manual = ref(threshold.value)
 const cursor = ref(1)
 const compare = ref(false)
@@ -37,18 +32,12 @@ const totalVariance = computed(() => {
   return counts.value.reduce((s, n, g) => s + n * (g - mean) ** 2, 0) / (width * height)
 })
 const errors = computed(() => result.value.scores.map(score => Math.max(0, totalVariance.value - score)))
-const within = computed(() => errors.value[active.value])
-const between = computed(() => result.value.scores[active.value])
 let snapshot: ImageData
 let started = 0
 
-function freeze() {
-  if (mode.value === 'live') snapshot = grayscale.value!.getContext('2d')!.getImageData(0, 0, width, height)
-  mode.value = 'manual'
-}
-
 function search() {
-  freeze()
+  if (mode.value === 'live') snapshot = grayscale.value!.getContext('2d')!.getImageData(0, 0, width, height)
+  teaching.value = false
   compare.value = false
   cursor.value = 1
   started = performance.now()
@@ -56,7 +45,6 @@ function search() {
 }
 
 onFrame(frame => {
-  if (act.value) return
   if (mode.value === 'live') {
     toGrayscale(frame)
     grayscale.value!.getContext('2d')!.putImageData(frame, 0, 0)
@@ -76,7 +64,7 @@ onFrame(frame => {
 <template>
   <LessonPanel>
     <template #stage>
-      <div class="step-7" :inert="!!act">
+      <div class="step-7" :inert="teaching">
         <div>灰度图 · {{ mode === 'live' ? '实时' : '已定格' }}
           <canvas ref="grayscale" :width="width" :height="height"></canvas>
         </div>
@@ -87,21 +75,11 @@ onFrame(frame => {
           <div class="split"><strong>← 灰度小于 {{ active }} 变黑</strong><span>其余变白 →</span></div>
         </GrayHistogram>
         <input aria-label="手选阈值" type="range" min="0" max="255" :value="active" :disabled="scanning"
-          @input="freeze(); manual = +($event.target as HTMLInputElement).value" />
-        <div class="breakdown">
-          <div class="values">
-            <strong>组内 {{ valid ? within.toFixed(2) : '—' }}</strong>
-            <span>总方差 {{ totalVariance.toFixed(2) }}</span>
-            <span>组间 {{ valid ? between.toFixed(2) : '—' }}</span>
-          </div>
-          <div class="bar" :class="{ valid }">
-            <div v-if="valid" :style="{ width: within / totalVariance * 100 + '%' }"></div>
-          </div>
-        </div>
+          @input="mode = 'live'; manual = +($event.target as HTMLInputElement).value" />
         <VarianceCurve v-if="scanning || mode === 'done'" :errors="errors" :first="result.first" :last="result.last"
           :threshold="active" :best="best" :scanning="scanning" />
         <div v-else class="preview">
-          <span v-if="valid">拖动滑块定格画面。绿色缩短时，黄色怎么变？</span>
+          <span v-if="valid">拖动阈值滑块，再换个光照。眉毛还能和皮肤分开吗？</span>
           <span v-else>{{ best === null ? '画面只有一种灰度，无法分组。' : '所有像素都在同一组，试着把橙线移到柱子之间。' }}</span>
         </div>
         <div class="modes">
@@ -109,41 +87,33 @@ onFrame(frame => {
             <button :aria-pressed="compare" @click="compare = true">手选 {{ manual }}</button>
             <button :aria-pressed="!compare" @click="compare = false">自动 {{ best }}</button>
           </template>
+          <button v-if="mode === 'live'" class="start" @click="teaching = true">看四个像素的例子</button>
           <button :disabled="scanning || best === null" @click="search">{{ scanning ? '搜索中' : mode === 'done' ? '重新搜索' : '自动寻找阈值' }}</button>
           <button v-if="mode !== 'live'" @click="mode = 'live'">恢复实时画面</button>
         </div>
       </div>
       <Transition name="fade">
-        <PixelLesson v-if="act" :act="act" @advance="act++" @finish="act = 0" />
+        <PixelLesson v-if="teaching" @search="best === null ? teaching = false : search()" @skip="teaching = false" />
       </Transition>
     </template>
     <template #panel>
-      <p v-if="act" class="action">{{ prompts[act - 1] }}</p>
+      <p v-if="teaching" class="action">计算机只看灰度。怎样让同组的灰度尽量接近，让两组的明暗分得开？</p>
       <p v-else-if="scanning" class="action">橙线逐个试阈值，黄点标出目前最小的组内方差。</p>
       <p v-else-if="mode === 'done'" class="action">切换手选和自动，看看哪张图里的眉毛更完整。</p>
-      <p v-else class="action">拖动滑块，看阈值怎样改变眉毛的轮廓。</p>
-      <p v-if="!act" class="next">头发和背景也参与了计算。能只看眉毛附近吗？</p>
+      <p v-else class="action">先手动试一试，再看四个像素的例子。</p>
+      <p v-if="mode === 'done'" class="next">头发和背景也参与了计算。能只看眉毛附近吗？</p>
     </template>
   </LessonPanel>
 </template>
 
 <style scoped>
 .step-7 { width: 94cqw; align-self: start; margin-top: 14px; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; text-align: center; font-size: 14px; }
-canvas { position: static; display: block; width: min(100%, 50cqh, calc(94cqh - 440px)); height: auto; margin: 6px auto 0; }
+canvas { position: static; display: block; width: min(100%, 54cqh, calc(94cqh - 380px)); height: auto; margin: 6px auto 0; }
 .histogram, .variance, .preview, input, .modes { grid-column: 1 / -1; }
 .step-7 :deep(.plot) { height: 13cqh; }
 .split { display: flex; justify-content: space-between; margin-bottom: 6px; }
 input { margin: 0 7px 0 51px; accent-color: #ffbe70; min-width: 0; }
-.breakdown { grid-column: 1 / -1; margin: 0 14px 0 58px; }
-.values { display: flex; justify-content: space-between; font: 13px system-ui; font-variant-numeric: tabular-nums; }
-.values span:last-child { color: #ffda81; }
-.bar { margin-top: 5px; height: 10px; background: var(--line); border-radius: 5px; overflow: hidden; }
-.bar.valid { background: #ffda81; }
-.bar div { height: 100%; background: var(--accent); }
-@container (max-width: 460px) {
-  .breakdown { margin: 0; }
-  .values { font-size: 11px; }
-}
+.modes button.start { color:var(--accent); border-color:currentColor; }
 .preview { display: grid; align-content: center; gap: 12px; min-height: calc(10cqh + 78px); }
 .step-7 b { color: #ffbe70; }
 .modes { justify-self: center; width: min(100%, 620px); }

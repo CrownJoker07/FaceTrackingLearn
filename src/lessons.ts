@@ -97,7 +97,7 @@ export const lessons = [
     component: Lesson07,
     name: '自动阈值',
     title: '怎样让计算机自动选阈值？',
-    goal: '先用 4 个像素分开眉毛和皮肤，再把同样的方法用到整张图上。',
+    goal: '光线变了，刚才的阈值可能就不合适了。能让计算机自己选吗？',
     action: '',
     finding: '',
     next: '',
