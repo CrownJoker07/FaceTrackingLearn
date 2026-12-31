@@ -1,6 +1,4 @@
-export type Method = 'gap' | 'weighted' | 'between'
-
-export function scoreThresholds(counts: Uint32Array, method: Method) {
+export function scoreThresholds(counts: Uint32Array) {
   const scores = new Float64Array(256)
   const total = counts.reduce((sum, n) => sum + n, 0)
   const sum = counts.reduce((sum, n, gray) => sum + n * gray, 0)
@@ -21,9 +19,7 @@ export function scoreThresholds(counts: Uint32Array, method: Method) {
     const lightMean = (sum - darkSum) / lightCount
     const balance = (darkCount / total) * (lightCount / total)
     const gap = Math.abs(lightMean - darkMean)
-    if (method === 'gap') scores[t] = gap
-    if (method === 'weighted') scores[t] = balance * gap
-    if (method === 'between') scores[t] = balance * gap ** 2
+    scores[t] = balance * gap ** 2
   }
   return { scores, first, last }
 }
@@ -43,6 +39,6 @@ export function bestThreshold(result: ReturnType<typeof scoreThresholds>, throug
 }
 
 export function otsu(counts: Uint32Array) {
-  const result = scoreThresholds(counts, 'between')
+  const result = scoreThresholds(counts)
   return { scores: result.scores, threshold: bestThreshold(result, 255) }
 }

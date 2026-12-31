@@ -2,12 +2,12 @@
 import { computed } from 'vue'
 
 const props = defineProps<{
-  scores: Float64Array, first: number, last: number, best: number | null,
-  threshold: number, name: string, scanning: boolean
+  errors: Float64Array, first: number, last: number, best: number | null,
+  threshold: number, scanning: boolean
 }>()
-const peak = computed(() => Math.max(...props.scores))
+const peak = computed(() => Math.max(...props.errors))
 function y(t: number) {
-  return peak.value ? 100 - props.scores[t] / peak.value * 100 : 100
+  return peak.value ? 100 - props.errors[t] / peak.value * 100 : 100
 }
 const points = computed(() => {
   const end = props.scanning ? Math.min(props.threshold, props.last) : props.last
@@ -19,19 +19,15 @@ const points = computed(() => {
 
 <template>
   <div class="variance">
-    <div class="caption">
-      <span>{{ name }} · 越大越好</span>
-      <span v-if="!scanning && best !== null">最佳阈值 {{ best }} · 最佳得分 {{ scores[best].toFixed(2) }}</span>
-      <span v-else-if="!scanning">单一灰度，无法分组</span>
-    </div>
-    <div v-if="scanning" class="scores">
-      <span>当前阈值<strong>{{ threshold }} / 255</strong></span>
-      <span>当前得分<strong>{{ threshold >= first && threshold <= last ? scores[threshold].toFixed(2) : '跳过' }}</strong></span>
-      <span>目前最佳阈值<strong>{{ best ?? '—' }}</strong></span>
-      <span>最佳得分<strong>{{ best === null ? '—' : scores[best].toFixed(2) }}</strong></span>
+    <div class="caption">组内方差 · 越低越好</div>
+    <div class="scores">
+      <span>当前阈值<strong>{{ threshold }}</strong></span>
+      <span>当前方差<strong>{{ threshold >= first && threshold <= last ? errors[threshold].toFixed(2) : '跳过' }}</strong></span>
+      <span>{{ scanning ? '暂时最佳' : '最佳阈值' }}<strong>{{ best ?? '—' }}</strong></span>
+      <span>最低方差<strong>{{ best === null ? '—' : errors[best].toFixed(2) }}</strong></span>
     </div>
     <div class="curve">
-      <svg viewBox="0 0 256 100" preserveAspectRatio="none" role="img" :aria-label="name + '随阈值变化的曲线'">
+      <svg viewBox="0 0 256 100" preserveAspectRatio="none" role="img" aria-label="组内方差随阈值变化的曲线">
         <polyline :points="points" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>
       </svg>
       <i :style="{ left: threshold / 256 * 100 + '%' }"></i>
