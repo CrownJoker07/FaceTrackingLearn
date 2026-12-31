@@ -143,9 +143,9 @@ onFrame(frame => {
           </div>
         </GrayHistogram>
         <div v-if="mode === 'gather'" class="rescore">
-          <span>上排移向全图均值，下排移向各组均值。</span>
-          <b>方差 = 每个像素到均值的距离平方后取平均</b>
-          <span>分组后，方差减小了多少？</span>
+          <span>上排用一个均值代表全图，下排用两个均值分别代表暗组和亮组。</span>
+          <b>方块移动得越远，用均值代替它的灰度时，误差就越大。</b>
+          <span>分成两组后，平均平方误差减少了多少？</span>
         </div>
         <div v-else-if="mode === 'rescore' && method.id === 'between'" class="rescore">
           <span>总方差 − 组内方差 = 组间方差</span>
@@ -177,8 +177,8 @@ onFrame(frame => {
         </template>
         <b v-else-if="method.id === 'weighted'">把像素占比算进去，避免几个极暗的点单独成组就拿高分。</b>
         <template v-else-if="mode === 'gather'">
-          <b>哪一行里，同组的像素看起来更像？</b>
-          <p>每格代表一个像素，数字是它的灰度值。</p>
+          <b>用均值 45 代表暗组的每个像素，哪行更准？</b>
+          <p>每格是一个像素。两行的均值和占比相同，上一种方法给了同分。</p>
           <div class="examples">
             <span></span><span>暗组 · 均值 45</span><span>亮组 · 均值 185</span>
             <template v-for="(row, label) in { A: [[40,45,50],[180,185,190]], B: [[10,45,80],[150,185,220]] }" :key="label">
@@ -188,13 +188,14 @@ onFrame(frame => {
               </div>
             </template>
           </div>
-          <p>两行的占比和均值相同，上一种方法给出同分。用组内均值代替每个像素的灰度时，A 行的误差更小。</p>
-          <p>看 A 行暗组，偏差 −5、0、+5 相加会抵消。先平方再取平均，就得到<strong>方差</strong>。</p>
-          <p class="formula">[ (−5)² + 0² + 5² ] ÷ 3 ≈ 16.67</p>
+          <p>A 行暗组的灰度与 45 相差 −5、0、+5。直接相加会抵消，B 行也一样。</p>
+          <p>把每个偏差平方，再取平均，就能看出哪组更集中。这个数叫<strong>方差</strong>。</p>
+          <div class="formula">A　[(−5)² + 0² + 5²] ÷ 3 ≈ 16.67<br>B　[(−35)² + 0² + 35²] ÷ 3 ≈ 816.67</div>
+          <p>A 的方差更小，用 45 代表这些像素更准。</p>
         </template>
         <template v-else-if="mode === 'rescore'">
-          <b>占比决定权重，平方来自方差。</b>
-          <p>分组后减少的平均平方误差，叫作<strong>组间方差</strong>。</p>
+          <b>哪个阈值能让两组内部的误差最小？</b>
+          <p>同一张图的总方差固定。组内方差越小，分组省下的误差就越多。这部分叫作<strong>组间方差</strong>。</p>
           <p>把两组均值看成两个点。求它们的方差，就把各自到全图均值的距离平方，再按占比相加。</p>
         </template>
         <b v-else-if="mode === 'frozen'">让组内方差最小，也就是让组间方差最大。这就是<strong>大津法（Otsu）</strong>。</b>
@@ -223,7 +224,7 @@ onFrame(frame => {
 </template>
 
 <style scoped>
-.step-7 { width: 94cqw; aspect-ratio: auto; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; text-align: center; font-size: 14px; }
+.step-7 { align-self: start; margin-top: 12px; width: 94cqw; aspect-ratio: auto; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; text-align: center; font-size: 14px; }
 .rescore { display: grid; align-content: center; gap: 10px; min-height: calc(10cqh + 42px); font-variant-numeric: tabular-nums; }
 .methods, .rescore, .histogram, .variance, .search { grid-column: 1 / -1; }
 .methods { margin: 0; }
