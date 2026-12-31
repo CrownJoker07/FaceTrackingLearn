@@ -25,7 +25,8 @@ let snapshot: ImageData
 let started = 0
 let finishedAt = 0
 let matrix: number[][]
-const flights = shallowRef<{ x: number, y: number, gray: number, scale: number }[]>([])
+const dot = shallowRef<{ x: number, y: number, gray: number } | null>(null)
+let index = 0
 
 function showBinary(frame: ImageData) {
   binarize(frame, threshold.value)
@@ -41,7 +42,7 @@ function play() {
   const ctx = canvas.getContext('2d')!
   snapshot = ctx.getImageData(0, 0, width, height)
   // 每格显示中心像素的灰度，统计仍使用完整快照。
-  const cols = Math.max(4, Math.floor(canvas.clientWidth / 30))
+  const cols = 5
   const rows = Math.round(cols * height / width)
   const w = width / cols
   const h = height / rows
@@ -60,56 +61,61 @@ function play() {
   }))
   peak.value = Math.max(...countGrayValues(snapshot))
   counts.value = new Uint32Array(256)
+  index = 0
   progress.value = 0
-  started = performance.now()
+  started = performance.now() + previewMs
   mode.value = 'playing'
 }
 
 const previewMs = 1800
-const flightMs = 800
+const flightMs = 550
+const holdMs = 220
 function animate() {
   const now = performance.now()
   const ctx = grayscale.value!.getContext('2d')!
   if (progress.value === total) {
     if (now - finishedAt >= 1500) {
       ctx.putImageData(snapshot, 0, 0)
+      dot.value = null
       mode.value = 'frozen'
     }
     return
   }
-  const elapsed = now - started - previewMs
-  if (elapsed < 0) return
+  if (now < started) return
   const rows = matrix.length
-  const rowMs = 4800 / rows
+  const cols = matrix[0].length
+  const row = Math.floor(index / cols)
+  const col = index % cols
+  const gray = matrix[row][col]
+  const left = Math.floor(col * width / cols)
+  const right = Math.floor((col + 1) * width / cols)
+  const top = Math.floor(row * height / rows)
+  const bottom = Math.floor((row + 1) * height / rows)
+  ctx.clearRect(left, top, right - left, bottom - top)
+
+  const t = Math.min(1, (now - started) / flightMs)
+  if (t === 1) {
+    // 数字代表格子中心的像素，落地时统计整格覆盖的原图像素。
+    const next = counts.value.slice()
+    for (let y = top; y < bottom; y++) {
+      addPixels(snapshot, next, y * width + left, y * width + right)
+    }
+    counts.value = next
+    progress.value += (right - left) * (bottom - top)
+    index++
+    started = now + holdMs
+    if (progress.value === total) finishedAt = now
+  }
+
   const source = grayscale.value!.getBoundingClientRect()
   const target = histogram.value!.bars!.getBoundingClientRect()
   const origin = stage.value!.getBoundingClientRect()
-  const launched = Math.min(rows, Math.floor(elapsed / rowMs) + 1)
-  const landed = Math.max(0, Math.floor((elapsed - flightMs) / rowMs) + 1)
-  ctx.clearRect(0, 0, width, Math.floor(launched * height / rows))
-  const end = Math.floor(Math.min(landed, rows) * height / rows) * width
-  if (end > progress.value) {
-    const next = counts.value.slice()
-    addPixels(snapshot, next, progress.value, end)
-    counts.value = next
-    progress.value = end
-  }
-
-  const dots: typeof flights.value = []
-  for (let row = landed; row < launched; row++) {
-    const t = (elapsed - row * rowMs) / flightMs
-    const y = source.top + (row + 0.5) / rows * source.height
-    matrix[row].forEach((gray, col) => {
-      const x = source.left + (col + 0.5) / matrix[row].length * source.width
-      const destX = target.left + (gray + 0.5) / 256 * target.width
-      const destY = target.bottom - counts.value[gray] / peak.value * target.height
-      dots.push({ gray, scale: 1 - t ** 3,
-        x: x + (destX - x) * t - origin.left,
-        y: y + (destY - y) * t * t - origin.top })
-    })
-  }
-  flights.value = dots
-  if (progress.value === total) finishedAt = now
+  const x = source.left + (col + 0.5) / cols * source.width
+  const y = source.top + (row + 0.5) / rows * source.height
+  const destX = target.left + (gray + 0.5) / 256 * target.width
+  const destY = target.bottom - counts.value[gray] / peak.value * target.height
+  dot.value = { gray, x: x + (destX - x) * t - origin.left,
+    y: y + (destY - y - 15) * t * t - origin.top }
 }
 
 onFrame((frame) => {
@@ -141,14 +147,14 @@ onFrame((frame) => {
           <div>{{ playing ? '灰度值 · 0～255' : '灰度图' }}<canvas @click="!playing && play()" ref="grayscale" aria-label="灰度图" :width="width" :height="height"></canvas></div>
           <div v-if="playing" class="explain">
             <strong>每个数字代表一个像素的灰度</strong>
-            <span>相同的数字落到同一根柱子上</span>
-            <span>动画抽样展示，统计全部像素</span>
+            <span>数字飞向同一灰度的黄色柱子</span>
+            <span>每格展示一个数字，统计整格像素</span>
           </div>
           <div v-show="!playing">二值图<canvas ref="binary" aria-label="二值图" :width="width" :height="height"></canvas></div>
         </div>
-        <div v-for="(dot, i) in flights" :key="i" class="dot"
-          :style="{ left: dot.x + 'px', top: dot.y + 'px', scale: dot.scale }">{{ dot.gray }}</div>
-        <GrayHistogram ref="histogram" :counting-peak="playing ? peak : undefined" :counts="counts" :threshold="threshold">
+        <div v-if="dot" class="dot"
+          :style="{ left: dot.x + 'px', top: dot.y + 'px' }">{{ dot.gray }}</div>
+        <GrayHistogram ref="histogram" :highlight="dot?.gray" :counting-peak="playing ? peak : undefined" :counts="counts" :threshold="threshold">
           <div class="regions" :class="{ hidden: playing }">
             <span>← 转为黑色</span>
             <b>阈值 {{ threshold }}</b>
@@ -174,7 +180,7 @@ onFrame((frame) => {
     <template #panel>
       <div class="actions">
         <button :disabled="playing" @click="play()">{{ playing ? '正在统计…' : mode === 'live' ? '播放统计过程' : '重新播放' }}</button>
-        <button v-if="mode !== 'live'" @click="mode = 'live'; flights = []">恢复实时画面</button>
+        <button v-if="mode !== 'live'" @click="mode = 'live'; dot = null">恢复实时画面</button>
       </div>
       <div v-if="!playing" class="sample">
         <div class="label">当前阈值 <b>{{ threshold }}</b></div>
@@ -237,5 +243,5 @@ b, .threshold strong { color: #ffbe70; }
 .hidden { visibility: hidden; }
 .progress { margin-top: 12px; }
 progress { display: block; width: 100%; height: 16px; margin-top: 8px; accent-color: var(--accent); }
-.dot { position: absolute; pointer-events: none; z-index: 4; translate: -50% -50%; font: bold 13px monospace; color: var(--accent); background: #081212; padding: 2px; border-radius: 3px; }
+.dot { position: absolute; pointer-events: none; z-index: 4; translate: -50% -50%; font: bold 16px monospace; color: #081212; background: #ffda81; padding: 3px 5px; border-radius: 3px; }
 </style>
