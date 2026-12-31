@@ -206,7 +206,7 @@ onFrame(frame => {
           <p v-if="mode === 'live'" class="action">点击「寻找最佳阈值」，观察二值图里的眉毛。</p>
           <p v-else-if="scanning">黄色箭头越长，两组均值相差越大。</p>
           <template v-else>
-            <p>如果只有几个点变黑，眉毛和皮肤就可能一起变白。</p>
+            <p>灰度值大于或等于 {{ active }} 的像素都显示为白色。如果眉毛和皮肤的灰度值都在这个范围内，二值图就分不出它们了。</p>
             <p class="action">试试「{{ methods[1].name }}」。</p>
           </template>
         </template>
