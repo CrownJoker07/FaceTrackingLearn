@@ -25,11 +25,13 @@ const active = computed(() => scanning.value ? cursor.value :
 const valid = computed(() => best.value !== null && active.value >= result.value.first && active.value <= result.value.last)
 
 // 同一帧的总方差不变，减去类间方差即为加权组内方差。
-const errors = computed(() => {
+const totalVariance = computed(() => {
   const mean = counts.value.reduce((s, n, g) => s + n * g, 0) / (width * height)
-  const total = counts.value.reduce((s, n, g) => s + n * (g - mean) ** 2, 0) / (width * height)
-  return result.value.scores.map(score => Math.max(0, total - score))
+  return counts.value.reduce((s, n, g) => s + n * (g - mean) ** 2, 0) / (width * height)
 })
+const errors = computed(() => result.value.scores.map(score => Math.max(0, totalVariance.value - score)))
+const within = computed(() => errors.value[active.value])
+const between = computed(() => result.value.scores[active.value])
 let snapshot: ImageData
 let started = 0
 
@@ -78,13 +80,20 @@ onFrame(frame => {
         </GrayHistogram>
         <input aria-label="手选阈值" type="range" min="0" max="255" :value="active" :disabled="scanning"
           @input="freeze(); manual = +($event.target as HTMLInputElement).value" />
+        <div class="breakdown">
+          <div class="values">
+            <strong>组内 {{ valid ? within.toFixed(2) : '—' }}</strong>
+            <span>总方差 {{ totalVariance.toFixed(2) }}</span>
+            <span>组间 {{ valid ? between.toFixed(2) : '—' }}</span>
+          </div>
+          <div class="bar" :class="{ valid }">
+            <div v-if="valid" :style="{ width: within / totalVariance * 100 + '%' }"></div>
+          </div>
+        </div>
         <VarianceCurve v-if="scanning || mode === 'done'" :errors="errors" :first="result.first" :last="result.last"
           :threshold="active" :best="best" :scanning="scanning" />
         <div v-else class="preview">
-          <template v-if="valid">
-            <span>手选阈值 <b>{{ manual }}</b>　组内方差 <strong>{{ errors[manual].toFixed(2) }}</strong></span>
-            <span>拖动滑块定格画面。换个阈值，能让组内方差更小吗？</span>
-          </template>
+          <span v-if="valid">拖动滑块定格画面。绿色缩短时，黄色怎么变？</span>
           <span v-else>{{ best === null ? '画面只有一种灰度，无法分组。' : '所有像素都在同一组，试着把橙线移到柱子之间。' }}</span>
         </div>
         <div class="modes">
@@ -112,8 +121,11 @@ onFrame(frame => {
         <p>把这些距离平方再平均，就是<strong>组内方差</strong>。</p>
         <strong>（10² + 10² + 5² + 5²）÷ 4 = 62.5</strong>
         <p>阈值 40 的组内方差是 1850，比 62.5 大，所以选 100。</p>
-        <p v-if="scanning" class="action">橙线逐个试阈值，黄点标出目前最低的组内方差。</p>
-        <p v-else-if="mode === 'done'" class="action">大津法选组内方差最小的阈值。对同一张图，这也让组间方差最大。</p>
+        <b>为什么只比组内方差？</b>
+        <p>同一帧里，移动阈值只改变分组，总方差不变。</p>
+        <strong>总方差 = 组内方差 + 组间方差</strong>
+        <p>绿色越短，黄色就越长。让组内方差最小，也就让组间方差最大。</p>
+        <p class="action">逐个试阈值，选出绿色最短的分法。这就是大津法（Otsu）。</p>
       </div>
     </template>
   </LessonPanel>
@@ -121,11 +133,21 @@ onFrame(frame => {
 
 <style scoped>
 .step-7 { width: 94cqw; align-self: start; margin-top: 14px; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; text-align: center; font-size: 14px; }
-canvas { position: static; display: block; width: min(100%, 52cqh, calc(94cqh - 400px)); height: auto; margin: 6px auto 0; }
+canvas { position: static; display: block; width: min(100%, 50cqh, calc(94cqh - 440px)); height: auto; margin: 6px auto 0; }
 .histogram, .variance, .preview, input, .modes { grid-column: 1 / -1; }
-.step-7 :deep(.plot) { height: 15cqh; }
+.step-7 :deep(.plot) { height: 13cqh; }
 .split { display: flex; justify-content: space-between; margin-bottom: 6px; }
 input { margin: 0 7px 0 51px; accent-color: #ffbe70; min-width: 0; }
+.breakdown { grid-column: 1 / -1; margin: 0 14px 0 58px; }
+.values { display: flex; justify-content: space-between; font: 13px system-ui; font-variant-numeric: tabular-nums; }
+.values span:last-child { color: #ffda81; }
+.bar { margin-top: 5px; height: 10px; background: var(--line); border-radius: 5px; overflow: hidden; }
+.bar.valid { background: #ffda81; }
+.bar div { height: 100%; background: var(--accent); }
+@container (max-width: 460px) {
+  .breakdown { margin: 0; }
+  .values { font-size: 11px; }
+}
 .preview { display: grid; align-content: center; gap: 12px; min-height: calc(10cqh + 78px); }
 .step-7 b { color: #ffbe70; }
 .modes { justify-self: center; width: min(100%, 620px); }
