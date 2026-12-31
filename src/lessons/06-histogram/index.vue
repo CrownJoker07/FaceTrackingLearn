@@ -30,7 +30,7 @@ const sourceImage = document.createElement('canvas')
 sourceImage.width = width
 sourceImage.height = height
 const dot = shallowRef<{ x: number, y: number, gray: number } | null>(null)
-let initialZoom = 1
+let maxZoom = 1
 
 function showBinary(frame: ImageData) {
   binarize(frame, threshold.value)
@@ -49,13 +49,12 @@ function play() {
   ctx.imageSmoothingEnabled = false
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  zoom.value = width / Math.max(4, 4 * Math.floor(canvas.clientWidth / 144))
-  drawMatrix(ctx, zoom.value)
+  maxZoom = width / Math.max(4, 4 * Math.floor(canvas.clientWidth / 144))
+  zoom.value = 1
   peak.value = Math.max(...countGrayValues(snapshot))
   counts.value = new Uint32Array(256)
-  initialZoom = zoom.value
   progress.value = 0
-  started = performance.now()
+  started = performance.now() + 2 * zoomMs + previewMs
   mode.value = 'playing'
 }
 
@@ -77,39 +76,42 @@ function drawMatrix(ctx: CanvasRenderingContext2D, scale: number) {
   ctx.globalAlpha = 1
 }
 
-const previewMs = 1600
-const zoomMs = 2400
+const previewMs = 700
+const zoomMs = 900
 function animate() {
   const now = performance.now()
   const ctx = grayscale.value!.getContext('2d')!
   if (progress.value === total) {
-    if (now - finishedAt >= 1500) {
+    if (now - finishedAt >= 700) {
       ctx.putImageData(snapshot, 0, 0)
       dot.value = null
       mode.value = 'frozen'
     }
     return
   }
-  if (zoom.value > 1) {
-    const t = Math.min(1, (now - started - previewMs) / zoomMs)
-    if (t <= 0) return
-    zoom.value = initialZoom ** (1 - t * t * (3 - 2 * t))
+  if (now < started) {
+    const remaining = started - now
+    const t = Math.min(1, remaining / zoomMs, (2 * zoomMs + previewMs - remaining) / zoomMs)
+    zoom.value = maxZoom ** (t * t * (3 - 2 * t))
     drawMatrix(ctx, zoom.value)
-    if (t === 1) started = now + 500
     return
   }
-  if (now < started) return
+  if (progress.value === 0 && !dot.value) {
+    zoom.value = 1
+    ctx.putImageData(snapshot, 0, 0)
+    started = now
+  }
   const index = progress.value
   const row = Math.floor(index / width)
   const col = index % width
   const gray = snapshot.data[index * 4]
   ctx.clearRect(col, row, 1, 1)
 
-  const duration = index < 4 ? 500 - index * 100 : 100
+  const duration = index < 3 ? 180 - index * 50 : 50
   const t = Math.min(1, (now - started) / duration)
   if (t === 1) {
     // 快速播放压缩飞行时间，仍按行逐个读取全部像素。
-    const end = Math.min(total, index + (fast.value && index >= 4 ? 4 * width + 233 : 1))
+    const end = Math.min(total, index + (fast.value && index >= 3 ? 8 * width + 233 : 1))
     const next = counts.value.slice()
     addPixels(snapshot, next, index, end)
     counts.value = next
@@ -117,7 +119,7 @@ function animate() {
     const endRow = Math.floor(end / width)
     if (endRow > row) ctx.clearRect(0, row, width, endRow - row)
     ctx.clearRect(0, endRow, end % width, 1)
-    started = now + (index < 4 ? 120 : 0)
+    started = now
     if (end === total) finishedAt = now
   }
 
