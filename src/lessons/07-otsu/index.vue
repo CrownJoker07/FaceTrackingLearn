@@ -14,8 +14,8 @@ import { threshold } from '../../composables/session'
 const act = ref(1)
 const prompts = [
   '橙线移到哪里，能让两个眉毛像素都变黑、皮肤都变白？',
-  '看每个像素到本组均值的距离。距离越短，同组的灰度越接近。',
-  '总方差衡量全图的灰度差异。分组以后，多少差异来自组内，多少来自两组之间？',
+  '要比较两种分法，先看哪种能让同组的灰度更接近。',
+  '同一张图，换个阈值，哪些差异会变，哪些不变？',
 ]
 const grayscale = useTemplateRef('grayscale')
 const binary = useTemplateRef('binary')

@@ -5,13 +5,12 @@ const props = defineProps<{ act: number }>()
 const emit = defineEmits<{ advance: [], finish: [] }>()
 const step = ref(0)
 const pixels = [30, 50, 150, 160]
-const titles = ['分组', '组内差异', '大津法']
+const titles = ['分组', '衡量差异', '自动选阈值']
 const actions = [
   ['移到阈值 100', '比较两种分法', '衡量组内差异'],
   ['算均值', '看灰度 30', '看灰度 50', '求偏差平均值', '试试平方', '求方差', '看全部距离', '算平方', '取平均', '换阈值 40',
-   '算均值', '看距离', '算平方', '取平均', '计算总方差'],
-  ['算均值', '看距离', '算平方', '取平均', '看组均值', '算组间方差', '换阈值 40', '拆开偏差',
-   '展开平方', '看四个像素', '抵消并取平均', '比较两种分法', '看结论', '进入实验'],
+   '算均值', '看距离', '算平方', '取平均', '看整张图'],
+  ['算均值', '看距离', '算平方', '取平均', '看组均值', '算组间方差', '换阈值 40', '比较两种分法', '看结论', '进入实验'],
 ]
 // 第二幕在第一次算出均值后，用两个暗组像素演示偏差、抵消与平方。
 const calculationStep = computed(() => props.act === 2 && step.value >= 2 ? Math.max(1, step.value - 5) : step.value)
@@ -33,11 +32,6 @@ const splits = [40, 100].map(cut => {
   return { cut, ...split, offsets, between }
 })
 const split = computed(() => splits[step.value === 7 ? 0 : 1])
-const terms = splits[1].groups.flatMap((group, i) => group.map(gray => {
-  const a = gray - splits[1].means[i]
-  const b = splits[1].offsets[i]
-  return { gray, a, b, cross: 2 * a * b }
-}))
 const example = computed(() => props.act === 3 ? total : splits[threshold.value === 40 ? 0 : 1])
 
 function next() {
@@ -63,7 +57,7 @@ function next() {
           <span v-for="g in pixels" :key="g" :class="{boundary:g===s.groups[1][0], companion:(g < s.cut)===(50 < s.cut)}">{{ g }}</span>
         </div>
         <div class="math">阈值 40 把 50 和 150、160 分在一起。<br>阈值 100 把 50 和更接近的 30 分在一起。</div>
-        <strong>怎样用一个数，比较每种分法里同组像素的灰度差异？</strong>
+        <strong>同组的灰度要接近，两组的明暗要分得开。怎样用数字衡量？</strong>
       </template>
       <template v-else-if="act === 1">
         <h3>哪条分界线能分开眉毛和皮肤？</h3>
@@ -80,7 +74,7 @@ function next() {
         <span>{{ step ? '眉毛变黑，皮肤变白。可计算机只知道灰度，怎么判断哪种分法更好？' : '浅色眉毛也变白了' }}</span>
       </template>
       <template v-else-if="act === 2 && step >= 2 && step <= 6">
-        <h3>暗组 · 灰度和偏差有什么区别？</h3>
+        <h3>暗组里，两个灰度离中心有多远？</h3>
         <div>平均灰度 = (30 + 50) ÷ 2 = <strong>40</strong></div>
         <div class="deviations">
           <div class="axis"><span>30</span><strong>40</strong><span>50</span></div>
@@ -94,7 +88,7 @@ function next() {
           </div>
         </div>
         <div class="math explanation" :key="step">
-          <template v-if="step === 2">偏差 = 像素灰度 − 平均灰度<br>30 比 40 小 10，所以偏差是 −10。</template>
+          <template v-if="step === 2">用灰度减去均值，得到有方向的差，叫作<strong>偏差</strong>。<br>30 比 40 小 10，所以偏差是 −10。</template>
           <template v-else-if="step === 3">50 比 40 大 10，所以偏差是 +10。<br>把两个偏差取平均，能看出它们离 40 有多远吗？</template>
           <template v-else-if="step === 4">
             <div>偏差的平均值 = (<strong>−10</strong> + <b>10</b>) ÷ 2 = 0</div>
@@ -103,17 +97,17 @@ function next() {
           </template>
           <template v-else-if="step === 5">
             <div class="signed"><strong>(−10)² = 100</strong><b>(+10)² = 100</b></div>
-            平方后，两个偏差都变成正数，相加就不会抵消。
+            平方能避免正负抵消，也让偏离更远的像素对结果影响更大。
           </template>
           <template v-else>
             把偏差平方后再取平均，得到<strong>方差</strong>。<br>
             暗组方差 = (100 + 100) ÷ 2 = <strong>100</strong><br>
-            方差越小，组里的灰度越接近。
+            方差衡量灰度有多分散。越靠近均值，方差越小。
           </template>
         </div>
       </template>
       <template v-else-if="act === 2 || step < 5">
-        <h3>{{ act === 2 ? '阈值 ' + threshold + ' · 同组的灰度有多接近？' : '不分组 · 计算总方差' }}</h3>
+        <h3>{{ act === 2 ? '阈值 ' + threshold + ' · 同组的灰度有多接近？' : '不分组时，整张图的灰度有多分散？' }}</h3>
         <div class="calculation">
           <div class="line">
             <span>灰度</span>
@@ -135,19 +129,21 @@ function next() {
           </div>
         </div>
         <div class="math" :key="step">
-          <template v-if="phase===0">{{ act===2 ? '先找出每组的平均灰度，再看各个像素离它有多远。' : '把四个像素放在一起，只算一个均值。' }}</template>
-          <template v-else-if="phase===1">每个像素离{{ act===2 ? '本组' : '全图' }}均值有多远？</template>
+          <template v-if="phase===0">{{ act===2 ? '先找每组的中心。把组里的灰度相加，除以像素数，就得到均值。' : '用全图均值作中心，算出所有像素的方差，叫作总方差。' }}</template>
+          <template v-else-if="phase===1">均值告诉我们中心在哪。每个像素离{{ act===2 ? '本组' : '全图' }}均值有多远？</template>
           <template v-else-if="phase===2">例如，灰度 {{ pixels[1] }} 到均值 {{ example.means[act===2 && threshold===40 ? 1 : 0] }} 的距离是 {{ example.distances[1] }}。</template>
           <template v-else-if="phase===3">{{ example.squares.join(' + ') }} = {{ example.sum }}</template>
           <div v-else>
-            <div v-if="act===2 && threshold===100">把两个组里所有像素的偏差平方一起取平均，就得到组内方差。</div>
+            <div v-if="act===2 && threshold===100">每个像素减去本组均值，平方后再对所有像素取平均，就是组内方差。</div>
+            <div v-else-if="act===2">阈值 100 时只有 {{ splits[1].variance }}。换成 40，灰度 50 离本组均值更远了。</div>
+            <div v-else>移动阈值不会改变原来的灰度，所以总方差不变。</div>
             <strong>{{ act===2 ? '组内方差' : '总方差' }} = {{ example.sum }} ÷ 4 = {{ example.variance }}</strong>
           </div>
         </div>
       </template>
       <template v-else-if="step <= 7">
         <h3>阈值 {{ split.cut }} · 两组的均值离全图均值多远？</h3>
-        <div>用各组均值代替组里的每个像素，再算一次方差。</div>
+        <div>要看两组分得多开，先把每个像素换成本组均值，消除组内差异。</div>
         <div class="tiles representatives">
           <div v-for="g in pixels" :key="g">
             <span>{{ g }}</span><b :key="split.cut">↓ {{ split.means[g < split.cut ? 0 : 1] }}</b>
@@ -157,30 +153,9 @@ function next() {
           全图均值 {{ total.means[0] }}<br>
           <span v-for="(mean,i) in split.means" :key="mean" class="offset">{{ mean }} − {{ total.means[0] }} = {{ split.offsets[i] }}</span>
           <template v-if="step>=6">
-            <div>每个像素算一次，所以两组分别算 {{ split.groups[0].length }} 次和 {{ split.groups[1].length }} 次。</div>
+            <div>组均值与全图均值的差平方后，按各组像素占比取平均，就是组间方差。</div>
             <b>组间方差 = ({{ split.groups[0].length }} × {{ Math.abs(split.offsets[0]) }}² + {{ split.groups[1].length }} × {{ Math.abs(split.offsets[1]) }}²) ÷ 4 = {{ split.between }}</b>
           </template>
-        </div>
-      </template>
-      <template v-else-if="step <= 11">
-        <h3>为什么两种方差能相加？</h3>
-        <div>回到阈值 100。把灰度 30 到全图均值的偏差拆成两段。</div>
-        <div class="path"><span>像素 30</span><strong>组均值 40</strong><b>全图均值 97.5</b></div>
-        <div>30 − 97.5 = <strong> (30 − 40) </strong> + <b> (40 − 97.5)</b></div>
-        <div v-if="step===8" class="math">总偏差 = <strong>组内偏差 a</strong> + <b>组均值的偏差 b</b><br>−67.5 = <strong>−10</strong> + <b>(−57.5)</b></div>
-        <div v-else class="math">(a + b)² = <strong>a²</strong> + <b>b²</b> + 2ab
-          <div v-if="step===9">平方后多了一项。它去哪了？<br>2 × (−10) × (−57.5) = 1150</div>
-        </div>
-        <div v-if="step>=10" class="terms" :class="{cancel:step===11}">
-          <span>灰度</span><strong>组内 a</strong><b>组间 b</b><span>2ab</span>
-          <template v-for="t in terms" :key="t.gray">
-            <span>{{ t.gray }}</span><strong>{{ t.a }}</strong><b>{{ t.b }}</b><span>{{ t.cross }}</span>
-          </template>
-        </div>
-        <div v-if="step===10">同一组的 b 相同，a 加起来是 0。每组的 2ab 加起来也是 0。</div>
-        <div v-if="step===11" class="math">每组的 2ab 都抵消了。两边取平均，得到<br>
-          总方差 = <strong>组内方差</strong> + <b>组间方差</b><br>
-          {{ total.variance }} = <strong>{{ split.variance }}</strong> + <b>{{ split.between }}</b>
         </div>
       </template>
       <template v-else>
@@ -192,9 +167,9 @@ function next() {
             <div class="bar"><div :style="{width:s.variance/total.variance*100+'%'}"></div></div>
           </div>
         </div>
-        <div v-if="step===12">总长度不变。哪条的绿色更短，黄色更长？</div>
-        <div v-else class="reveal">组内方差最小时，组间方差最大。<br>
-          <strong>逐个试阈值，选绿色最短的分法，这就是大津法。</strong>
+        <div v-if="step===8">同一张图的总方差固定。绿色越短，黄色就越长。</div>
+        <div v-else class="reveal">阈值 100 的组内方差更小，两种分法中选 100。<br>
+          <strong>大津法（Otsu）逐个尝试阈值，选出组内方差最小、组间方差最大的分法。</strong>
         </div>
       </template>
     </div>
@@ -242,12 +217,6 @@ button.primary { background:var(--accent); color:#081718; font-weight:600; }
 .representatives b { display:block; animation:toMean .5s both; }
 @keyframes toMean { from { opacity:0; transform:translateY(-70%); } }
 .offset { display:inline-block; margin:0 .7em; }
-.path { display:flex; justify-content:space-between; align-items:center; font-size:clamp(12px,2.4cqw,22px); }
-.path strong::before,.path b::before { content:'←'; margin-right:3cqw; }
-.path strong,.path b,.terms,.offset { animation:appear .4s both; }
-.terms { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; font-variant-numeric:tabular-nums; }
-.terms > * { padding:3px; background:#172226; }
-.cancel span:nth-child(4n+4):not(:nth-child(4)) { text-decoration:line-through 2px #ffbe70; opacity:.65; transition:opacity .4s; }
 .deviations { width:86%; margin:0 auto; }
 .axis { display:flex; justify-content:space-between; border-bottom:2px solid #637579; padding-bottom:8px; }
 .arrows,.signed,.cancel-bars { display:grid; grid-template-columns:1fr 1fr; margin:1.5cqh auto; }
