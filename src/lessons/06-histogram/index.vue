@@ -24,9 +24,13 @@ const peak = ref(0)
 let snapshot: ImageData
 let started = 0
 let finishedAt = 0
-let matrix: number[][]
+const fast = ref(true)
+const zoom = ref(1)
+const sourceImage = document.createElement('canvas')
+sourceImage.width = width
+sourceImage.height = height
 const dot = shallowRef<{ x: number, y: number, gray: number } | null>(null)
-let index = 0
+let initialZoom = 1
 
 function showBinary(frame: ImageData) {
   binarize(frame, threshold.value)
@@ -41,35 +45,40 @@ function play() {
   const canvas = grayscale.value!
   const ctx = canvas.getContext('2d')!
   snapshot = ctx.getImageData(0, 0, width, height)
-  // 每格显示中心像素的灰度，统计仍使用完整快照。
-  const cols = 5
-  const rows = Math.round(cols * height / width)
-  const w = width / cols
-  const h = height / rows
+  sourceImage.getContext('2d')!.putImageData(snapshot, 0, 0)
+  ctx.imageSmoothingEnabled = false
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.font = 'bold ' + w * 0.42 + 'px monospace'
-  matrix = Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => {
-    const x = (c + 0.5) * w
-    const y = (r + 0.5) * h
-    const gray = snapshot.data[(Math.floor(y) * width + Math.floor(x)) * 4]
-    ctx.fillStyle = 'rgb(' + gray + ' ' + gray + ' ' + gray + ')'
-    ctx.fillRect(Math.floor(c * w), Math.floor(r * h), Math.ceil(w) + 1, Math.ceil(h) + 1)
-    ctx.fillStyle = gray < 128 ? '#fff' : '#000'
-    ctx.fillText(String(gray), x, y)
-    return gray
-  }))
+  zoom.value = width / Math.max(4, 4 * Math.floor(canvas.clientWidth / 144))
+  drawMatrix(ctx, zoom.value)
   peak.value = Math.max(...countGrayValues(snapshot))
   counts.value = new Uint32Array(256)
-  index = 0
+  initialZoom = zoom.value
   progress.value = 0
-  started = performance.now() + previewMs
+  started = performance.now()
   mode.value = 'playing'
 }
 
-const previewMs = 1800
-const flightMs = 550
-const holdMs = 220
+// 只绘制视野内的数字。缩回原尺寸时，每个灰度值正好占一个像素。
+function drawMatrix(ctx: CanvasRenderingContext2D, scale: number) {
+  const x0 = (width - width / scale) / 2
+  const y0 = (height - height / scale) / 2
+  ctx.drawImage(sourceImage, x0, y0, width / scale, height / scale, 0, 0, width, height)
+  if (scale < 9) return
+  ctx.font = 'bold ' + scale * 0.4 + 'px monospace'
+  ctx.globalAlpha = Math.min(1, (scale - 9) / 10)
+  for (let y = Math.floor(y0); y < height - y0; y++) {
+    for (let x = Math.floor(x0); x < width - x0; x++) {
+      const gray = snapshot.data[(y * width + x) * 4]
+      ctx.fillStyle = gray < 128 ? '#fff' : '#000'
+      ctx.fillText(String(gray), (x + 0.5 - x0) * scale, (y + 0.5 - y0) * scale)
+    }
+  }
+  ctx.globalAlpha = 1
+}
+
+const previewMs = 1600
+const zoomMs = 2400
 function animate() {
   const now = performance.now()
   const ctx = grayscale.value!.getContext('2d')!
@@ -81,37 +90,42 @@ function animate() {
     }
     return
   }
+  if (zoom.value > 1) {
+    const t = Math.min(1, (now - started - previewMs) / zoomMs)
+    if (t <= 0) return
+    zoom.value = initialZoom ** (1 - t * t * (3 - 2 * t))
+    drawMatrix(ctx, zoom.value)
+    if (t === 1) started = now + 500
+    return
+  }
   if (now < started) return
-  const rows = matrix.length
-  const cols = matrix[0].length
-  const row = Math.floor(index / cols)
-  const col = index % cols
-  const gray = matrix[row][col]
-  const left = Math.floor(col * width / cols)
-  const right = Math.floor((col + 1) * width / cols)
-  const top = Math.floor(row * height / rows)
-  const bottom = Math.floor((row + 1) * height / rows)
-  ctx.clearRect(left, top, right - left, bottom - top)
+  const index = progress.value
+  const row = Math.floor(index / width)
+  const col = index % width
+  const gray = snapshot.data[index * 4]
+  ctx.clearRect(col, row, 1, 1)
 
-  const t = Math.min(1, (now - started) / flightMs)
+  const duration = index < 4 ? 500 - index * 100 : 100
+  const t = Math.min(1, (now - started) / duration)
   if (t === 1) {
-    // 数字代表格子中心的像素，落地时统计整格覆盖的原图像素。
+    // 快速播放压缩飞行时间，仍按行逐个读取全部像素。
+    const end = Math.min(total, index + (fast.value && index >= 4 ? 4 * width + 233 : 1))
     const next = counts.value.slice()
-    for (let y = top; y < bottom; y++) {
-      addPixels(snapshot, next, y * width + left, y * width + right)
-    }
+    addPixels(snapshot, next, index, end)
     counts.value = next
-    progress.value += (right - left) * (bottom - top)
-    index++
-    started = now + holdMs
-    if (progress.value === total) finishedAt = now
+    progress.value = end
+    const endRow = Math.floor(end / width)
+    if (endRow > row) ctx.clearRect(0, row, width, endRow - row)
+    ctx.clearRect(0, endRow, end % width, 1)
+    started = now + (index < 4 ? 120 : 0)
+    if (end === total) finishedAt = now
   }
 
   const source = grayscale.value!.getBoundingClientRect()
   const target = histogram.value!.bars!.getBoundingClientRect()
   const origin = stage.value!.getBoundingClientRect()
-  const x = source.left + (col + 0.5) / cols * source.width
-  const y = source.top + (row + 0.5) / rows * source.height
+  const x = source.left + (col + 0.5) / width * source.width
+  const y = source.top + (row + 0.5) / height * source.height
   const destX = target.left + (gray + 0.5) / 256 * target.width
   const destY = target.bottom - counts.value[gray] / peak.value * target.height
   dot.value = { gray, x: x + (destX - x) * t - origin.left,
@@ -147,8 +161,9 @@ onFrame((frame) => {
           <div>{{ playing ? '灰度值 · 0～255' : '灰度图' }}<canvas @click="!playing && play()" ref="grayscale" aria-label="灰度图" :width="width" :height="height"></canvas></div>
           <div v-if="playing" class="explain">
             <strong>每个数字代表一个像素的灰度</strong>
-            <span>数字飞向同一灰度的黄色柱子</span>
-            <span>每格展示一个数字，统计整格像素</span>
+            <span v-if="zoom > 1">局部放大 {{ zoom.toFixed(1) }} 倍 · 每格一个像素</span>
+            <span v-else>数字飞向对应的黄色柱子</span>
+            <span>{{ fast ? '飞行动画抽样展示，统计全部像素' : '按行逐个播放全部像素' }}</span>
           </div>
           <div v-show="!playing">二值图<canvas ref="binary" aria-label="二值图" :width="width" :height="height"></canvas></div>
         </div>
@@ -179,7 +194,8 @@ onFrame((frame) => {
     </template>
     <template #panel>
       <div class="actions">
-        <button :disabled="playing" @click="play()">{{ playing ? '正在统计…' : mode === 'live' ? '播放统计过程' : '重新播放' }}</button>
+        <button v-if="playing" @click="fast = !fast">{{ fast ? '切换到逐像素播放' : '切换到快速播放' }}</button>
+        <button v-else @click="play()">{{ mode === 'live' ? '播放统计过程' : '重新播放' }}</button>
         <button v-if="mode !== 'live'" @click="mode = 'live'; dot = null">恢复实时画面</button>
       </div>
       <div v-if="!playing" class="sample">
