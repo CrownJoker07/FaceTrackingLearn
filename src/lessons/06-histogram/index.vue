@@ -24,7 +24,8 @@ const peak = ref(0)
 let snapshot: ImageData
 let started = 0
 let finishedAt = 0
-const flights = shallowRef<{ x: number, y: number, gray: number }[]>([])
+let matrix: number[][]
+const flights = shallowRef<{ x: number, y: number, gray: number, scale: number }[]>([])
 
 function showBinary(frame: ImageData) {
   binarize(frame, threshold.value)
@@ -37,7 +38,26 @@ watch(threshold, () => {
 
 function play() {
   const canvas = grayscale.value!
-  snapshot = canvas.getContext('2d')!.getImageData(0, 0, width, height)
+  const ctx = canvas.getContext('2d')!
+  snapshot = ctx.getImageData(0, 0, width, height)
+  // 每格显示中心像素的灰度，统计仍使用完整快照。
+  const cols = Math.max(4, Math.floor(canvas.clientWidth / 30))
+  const rows = Math.round(cols * height / width)
+  const w = width / cols
+  const h = height / rows
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.font = 'bold ' + w * 0.42 + 'px monospace'
+  matrix = Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => {
+    const x = (c + 0.5) * w
+    const y = (r + 0.5) * h
+    const gray = snapshot.data[(Math.floor(y) * width + Math.floor(x)) * 4]
+    ctx.fillStyle = 'rgb(' + gray + ' ' + gray + ' ' + gray + ')'
+    ctx.fillRect(Math.floor(c * w), Math.floor(r * h), Math.ceil(w) + 1, Math.ceil(h) + 1)
+    ctx.fillStyle = gray < 128 ? '#fff' : '#000'
+    ctx.fillText(String(gray), x, y)
+    return gray
+  }))
   peak.value = Math.max(...countGrayValues(snapshot))
   counts.value = new Uint32Array(256)
   progress.value = 0
@@ -45,8 +65,7 @@ function play() {
   mode.value = 'playing'
 }
 
-// 从第一行向下扫描，每行抽一个像素演示飞行，落地时统计整行。
-const rowMs = 10
+const previewMs = 1800
 const flightMs = 800
 function animate() {
   const now = performance.now()
@@ -58,14 +77,17 @@ function animate() {
     }
     return
   }
-  const elapsed = now - started
+  const elapsed = now - started - previewMs
+  if (elapsed < 0) return
+  const rows = matrix.length
+  const rowMs = 4800 / rows
   const source = grayscale.value!.getBoundingClientRect()
   const target = histogram.value!.bars!.getBoundingClientRect()
   const origin = stage.value!.getBoundingClientRect()
-  const launched = Math.min(height, Math.floor(elapsed / rowMs) + 1)
+  const launched = Math.min(rows, Math.floor(elapsed / rowMs) + 1)
   const landed = Math.max(0, Math.floor((elapsed - flightMs) / rowMs) + 1)
-  ctx.clearRect(0, 0, width, launched)
-  const end = Math.min(landed, height) * width
+  ctx.clearRect(0, 0, width, Math.floor(launched * height / rows))
+  const end = Math.floor(Math.min(landed, rows) * height / rows) * width
   if (end > progress.value) {
     const next = counts.value.slice()
     addPixels(snapshot, next, progress.value, end)
@@ -73,19 +95,18 @@ function animate() {
     progress.value = end
   }
 
-  const dots = []
+  const dots: typeof flights.value = []
   for (let row = landed; row < launched; row++) {
     const t = (elapsed - row * rowMs) / flightMs
-    // 相邻行错开取样，覆盖画面左右两侧。
-    const column = Math.floor(width * ((row * 0.61803398875) % 1))
-    const gray = snapshot.data[(row * width + column) * 4]
-    const x = source.left + (column + 0.5) / width * source.width
-    const y = source.top + (row + 0.5) / height * source.height
-    const destX = target.left + (gray + 0.5) / 256 * target.width
-    const destY = target.bottom - counts.value[gray] / peak.value * target.height
-    dots.push({ gray,
-      x: x + (destX - x) * t - origin.left,
-      y: y + (destY - y) * t * t - origin.top })
+    const y = source.top + (row + 0.5) / rows * source.height
+    matrix[row].forEach((gray, col) => {
+      const x = source.left + (col + 0.5) / matrix[row].length * source.width
+      const destX = target.left + (gray + 0.5) / 256 * target.width
+      const destY = target.bottom - counts.value[gray] / peak.value * target.height
+      dots.push({ gray, scale: 1 - t ** 3,
+        x: x + (destX - x) * t - origin.left,
+        y: y + (destY - y) * t * t - origin.top })
+    })
   }
   flights.value = dots
   if (progress.value === total) finishedAt = now
@@ -117,16 +138,16 @@ onFrame((frame) => {
           </div>
         </div>
         <div class="images" :class="{ hidden: progress === total && playing }">
-          <div>灰度图<canvas @click="!playing && play()" ref="grayscale" aria-label="灰度图" :width="width" :height="height"></canvas></div>
+          <div>{{ playing ? '灰度值 · 0～255' : '灰度图' }}<canvas @click="!playing && play()" ref="grayscale" aria-label="灰度图" :width="width" :height="height"></canvas></div>
           <div v-if="playing" class="explain">
-            <strong>相同灰度的像素落在同一根柱子上</strong>
-            <span>每落入一个像素，计数加 1</span>
+            <strong>每个数字代表一个像素的灰度</strong>
+            <span>相同的数字落到同一根柱子上</span>
             <span>动画抽样展示，统计全部像素</span>
           </div>
           <div v-show="!playing">二值图<canvas ref="binary" aria-label="二值图" :width="width" :height="height"></canvas></div>
         </div>
         <div v-for="(dot, i) in flights" :key="i" class="dot"
-          :style="{ left: dot.x + 'px', top: dot.y + 'px', background: 'rgb(' + [dot.gray, dot.gray, dot.gray].join(',') + ')' }"></div>
+          :style="{ left: dot.x + 'px', top: dot.y + 'px', scale: dot.scale }">{{ dot.gray }}</div>
         <GrayHistogram ref="histogram" :counting-peak="playing ? peak : undefined" :counts="counts" :threshold="threshold">
           <div class="regions" :class="{ hidden: playing }">
             <span>← 转为黑色</span>
@@ -216,5 +237,5 @@ b, .threshold strong { color: #ffbe70; }
 .hidden { visibility: hidden; }
 .progress { margin-top: 12px; }
 progress { display: block; width: 100%; height: 16px; margin-top: 8px; accent-color: var(--accent); }
-.dot { position: absolute; pointer-events: none; z-index: 4; width: 6px; height: 6px; transform: translate(-50%, -50%); outline: 1px solid var(--accent); }
+.dot { position: absolute; pointer-events: none; z-index: 4; translate: -50% -50%; font: bold 13px monospace; color: var(--accent); background: #081212; padding: 2px; border-radius: 3px; }
 </style>
