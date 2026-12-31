@@ -8,13 +8,13 @@ const pixels = [30, 50, 150, 160]
 const titles = ['分组', '组内方差', '大津法']
 const actions = [
   ['移到阈值 100', '计算组内方差'],
-  ['算均值', '看正负偏差', '为什么平方？', '看全部距离', '算平方', '取平均', '换阈值 40',
+  ['算均值', '看灰度 30', '看灰度 50', '求偏差平均值', '试试平方', '求方差', '看全部距离', '算平方', '取平均', '换阈值 40',
    '算均值', '看距离', '算平方', '取平均', '计算总方差'],
   ['算均值', '看距离', '算平方', '取平均', '看组均值', '算组间方差', '换阈值 40', '拆开偏差',
    '展开平方', '看四个像素', '抵消并取平均', '比较两种分法', '看结论', '进入实验'],
 ]
-// 第二幕在第一次算出均值后，停两步解释偏差与平方。
-const calculationStep = computed(() => props.act === 2 && step.value >= 2 ? Math.max(1, step.value - 2) : step.value)
+// 第二幕在第一次算出均值后，用两个暗组像素演示偏差、抵消与平方。
+const calculationStep = computed(() => props.act === 2 && step.value >= 2 ? Math.max(1, step.value - 5) : step.value)
 const phase = computed(() => calculationStep.value % 5)
 const threshold = computed(() => props.act === 1 ? (step.value ? 100 : 40) : (calculationStep.value < 5 ? 100 : 40))
 
@@ -70,6 +70,39 @@ function next() {
         </div>
         <span>{{ step ? '眉毛变黑，皮肤变白' : '浅色眉毛也变白了' }}</span>
       </template>
+      <template v-else-if="act === 2 && step >= 2 && step <= 6">
+        <h3>暗组 · 灰度和偏差有什么区别？</h3>
+        <div>平均灰度 = (30 + 50) ÷ 2 = <strong>40</strong></div>
+        <div class="deviations">
+          <div class="axis"><span>30</span><strong>40</strong><span>50</span></div>
+          <div class="arrows">
+            <span>←　−10</span>
+            <span v-if="step >= 3">+10　→</span>
+          </div>
+          <div class="signed">
+            <span>30 − 40 = <strong>−10</strong></span>
+            <span v-if="step >= 3">50 − 40 = <b>+10</b></span>
+          </div>
+        </div>
+        <div class="math explanation" :key="step">
+          <template v-if="step === 2">偏差 = 像素灰度 − 平均灰度<br>30 比 40 小 10，所以偏差是 −10。</template>
+          <template v-else-if="step === 3">50 比 40 大 10，所以偏差是 +10。<br>把两个偏差取平均，能看出它们离 40 有多远吗？</template>
+          <template v-else-if="step === 4">
+            <div>偏差的平均值 = (<strong>−10</strong> + <b>10</b>) ÷ 2 = 0</div>
+            <div class="cancel-bars" aria-hidden="true"><i></i><i></i></div>
+            两个灰度都与 40 相差 10，但偏差一正一负，刚好抵消。<br>怎样让两边的偏差都算进去？
+          </template>
+          <template v-else-if="step === 5">
+            <div class="signed"><strong>(−10)² = 100</strong><b>(+10)² = 100</b></div>
+            平方后，两个偏差都变成正数，相加就不会抵消。
+          </template>
+          <template v-else>
+            把偏差平方后再取平均，得到<strong>方差</strong>。<br>
+            暗组方差 = (100 + 100) ÷ 2 = <strong>100</strong><br>
+            方差越小，组里的灰度越接近。
+          </template>
+        </div>
+      </template>
       <template v-else-if="act === 2 || step < 5">
         <h3>{{ act === 2 ? '阈值 ' + threshold + ' · 计算组内方差' : '不分组 · 计算总方差' }}</h3>
         <div class="calculation">
@@ -93,17 +126,7 @@ function next() {
           </div>
         </div>
         <div class="math" :key="step">
-          <template v-if="act===2 && step===2">
-            均值只告诉我们中心在哪。怎么量出像素有多分散？<br>
-            <strong>30 − 40 = −10　　50 − 40 = +10</strong><br>
-            直接平均得到 0，可两个像素都偏离了 40。
-          </template>
-          <template v-else-if="act===2 && step===3">
-            平方后正负不再抵消，偏得越远，影响越大。<br>
-            <strong>[(−10)² + 10²] ÷ 2 = 100</strong><br>
-            偏差平方的平均值叫方差。用它比较分法，就能找出组内灰度更集中的那一种。
-          </template>
-          <template v-else-if="phase===0">{{ act===2 ? '橙线左边变黑，右边变白。分别算两组的均值。' : '把四个像素放在一起，只算一个均值。' }}</template>
+          <template v-if="phase===0">{{ act===2 ? '橙线左边变黑，右边变白。分别算两组的均值。' : '把四个像素放在一起，只算一个均值。' }}</template>
           <template v-else-if="phase===1">每个像素离{{ act===2 ? '本组' : '全图' }}均值有多远？</template>
           <template v-else-if="phase===2">例如，灰度 {{ pixels[1] }} 到均值 {{ example.means[act===2 && threshold===40 ? 1 : 0] }} 的距离是 {{ example.distances[1] }}。</template>
           <template v-else-if="phase===3">{{ example.squares.join(' + ') }} = {{ example.sum }}</template>
@@ -212,6 +235,17 @@ button.primary { background:var(--accent); color:#081718; font-weight:600; }
 .terms { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; font-variant-numeric:tabular-nums; }
 .terms > * { padding:3px; background:#172226; }
 .cancel span:nth-child(4n+4):not(:nth-child(4)) { text-decoration:line-through 2px #ffbe70; opacity:.65; transition:opacity .4s; }
+.deviations { width:86%; margin:0 auto; }
+.axis { display:flex; justify-content:space-between; border-bottom:2px solid #637579; padding-bottom:8px; }
+.arrows,.signed,.cancel-bars { display:grid; grid-template-columns:1fr 1fr; margin:1.5cqh auto; }
+.arrows span { color:var(--accent); background:#12322f; transform-origin:right; animation:extend .4s both; }
+.arrows span:last-child { color:#ffda81; background:#392f19; transform-origin:left; }
+.signed span { animation:appear .35s both; }
+.explanation { min-height:19cqh; }
+.cancel-bars { width:64%; }
+.cancel-bars i { height:8px; background:var(--accent); transform-origin:right; animation:extend .65s reverse both; }
+.cancel-bars i:last-child { background:#ffda81; transform-origin:left; }
+@keyframes extend { from { transform:scaleX(0); } to { transform:scaleX(1); } }
 @container (max-width:440px) {
   .row { font-size:12px; }
   .row strong { margin-left:.5em; }
