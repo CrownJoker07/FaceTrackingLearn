@@ -8,12 +8,15 @@ const pixels = [30, 50, 150, 160]
 const titles = ['分组', '组内方差', '大津法']
 const actions = [
   ['移到阈值 100', '计算组内方差'],
-  ['算均值', '看距离', '算平方', '取平均', '换阈值 40',
+  ['算均值', '看正负偏差', '为什么平方？', '看全部距离', '算平方', '取平均', '换阈值 40',
    '算均值', '看距离', '算平方', '取平均', '计算总方差'],
-  ['算均值', '看距离', '算平方', '取平均', '比较两种分法', '看结论', '进入实验'],
+  ['算均值', '看距离', '算平方', '取平均', '看组均值', '算组间方差', '换阈值 40', '拆开偏差',
+   '展开平方', '看四个像素', '抵消并取平均', '比较两种分法', '看结论', '进入实验'],
 ]
-const phase = computed(() => step.value % 5)
-const threshold = computed(() => props.act === 1 ? (step.value ? 100 : 40) : (step.value < 5 ? 100 : 40))
+// 第二幕在第一次算出均值后，停两步解释偏差与平方。
+const calculationStep = computed(() => props.act === 2 && step.value >= 2 ? Math.max(1, step.value - 2) : step.value)
+const phase = computed(() => calculationStep.value % 5)
+const threshold = computed(() => props.act === 1 ? (step.value ? 100 : 40) : (calculationStep.value < 5 ? 100 : 40))
 
 function calculate(groups: number[][]) {
   const means = groups.map(group => group.reduce((s, g) => s + g, 0) / group.length)
@@ -23,8 +26,17 @@ function calculate(groups: number[][]) {
   return { groups, means, distances, squares, sum, variance: sum / pixels.length }
 }
 const total = calculate([pixels])
-const splits = [40, 100].map(cut => ({
-  cut, ...calculate([pixels.filter(g => g < cut), pixels.filter(g => g >= cut)])
+const splits = [40, 100].map(cut => {
+  const split = calculate([pixels.filter(g => g < cut), pixels.filter(g => g >= cut)])
+  const offsets = split.means.map(mean => mean - total.means[0])
+  const between = offsets.reduce((sum, d, i) => sum + split.groups[i].length * d ** 2, 0) / pixels.length
+  return { cut, ...split, offsets, between }
+})
+const split = computed(() => splits[step.value === 7 ? 0 : 1])
+const terms = splits[1].groups.flatMap((group, i) => group.map(gray => {
+  const a = gray - splits[1].means[i]
+  const b = splits[1].offsets[i]
+  return { gray, a, b, cross: 2 * a * b }
 }))
 const example = computed(() => props.act === 3 ? total : splits[threshold.value === 40 ? 0 : 1])
 
@@ -81,11 +93,59 @@ function next() {
           </div>
         </div>
         <div class="math" :key="step">
-          <template v-if="phase===0">{{ act===2 ? '橙线左边变黑，右边变白。分别算两组的均值。' : '把四个像素放在一起，只算一个均值。' }}</template>
+          <template v-if="act===2 && step===2">
+            均值只告诉我们中心在哪。怎么量出像素有多分散？<br>
+            <strong>30 − 40 = −10　　50 − 40 = +10</strong><br>
+            直接平均得到 0，可两个像素都偏离了 40。
+          </template>
+          <template v-else-if="act===2 && step===3">
+            平方后正负不再抵消，偏得越远，影响越大。<br>
+            <strong>[(−10)² + 10²] ÷ 2 = 100</strong><br>
+            偏差平方的平均值叫方差。用它比较分法，就能找出组内灰度更集中的那一种。
+          </template>
+          <template v-else-if="phase===0">{{ act===2 ? '橙线左边变黑，右边变白。分别算两组的均值。' : '把四个像素放在一起，只算一个均值。' }}</template>
           <template v-else-if="phase===1">每个像素离{{ act===2 ? '本组' : '全图' }}均值有多远？</template>
           <template v-else-if="phase===2">例如，灰度 {{ pixels[1] }} 到均值 {{ example.means[act===2 && threshold===40 ? 1 : 0] }} 的距离是 {{ example.distances[1] }}。</template>
           <template v-else-if="phase===3">{{ example.squares.join(' + ') }} = {{ example.sum }}</template>
           <strong v-else>{{ act===2 ? '组内方差' : '总方差' }} = {{ example.sum }} ÷ 4 = {{ example.variance }}</strong>
+        </div>
+      </template>
+      <template v-else-if="step <= 7">
+        <h3>阈值 {{ split.cut }} · 两组的均值离全图均值多远？</h3>
+        <div>用各组均值代替组里的每个像素，再算一次方差。</div>
+        <div class="tiles representatives">
+          <div v-for="g in pixels" :key="g">
+            <span>{{ g }}</span><b :key="split.cut">↓ {{ split.means[g < split.cut ? 0 : 1] }}</b>
+          </div>
+        </div>
+        <div class="math" :key="step">
+          全图均值 {{ total.means[0] }}<br>
+          <span v-for="(mean,i) in split.means" :key="mean" class="offset">{{ mean }} − {{ total.means[0] }} = {{ split.offsets[i] }}</span>
+          <template v-if="step>=6">
+            <div>每个像素算一次，所以两组分别算 {{ split.groups[0].length }} 次和 {{ split.groups[1].length }} 次。</div>
+            <b>组间方差 = ({{ split.groups[0].length }} × {{ Math.abs(split.offsets[0]) }}² + {{ split.groups[1].length }} × {{ Math.abs(split.offsets[1]) }}²) ÷ 4 = {{ split.between }}</b>
+          </template>
+        </div>
+      </template>
+      <template v-else-if="step <= 11">
+        <h3>为什么两种方差能相加？</h3>
+        <div>回到阈值 100。把灰度 30 到全图均值的偏差拆成两段。</div>
+        <div class="path"><span>像素 30</span><strong>组均值 40</strong><b>全图均值 97.5</b></div>
+        <div>30 − 97.5 = <strong> (30 − 40) </strong> + <b> (40 − 97.5)</b></div>
+        <div v-if="step===8" class="math">总偏差 = <strong>组内偏差 a</strong> + <b>组均值的偏差 b</b><br>−67.5 = <strong>−10</strong> + <b>(−57.5)</b></div>
+        <div v-else class="math">(a + b)² = <strong>a²</strong> + <b>b²</b> + 2ab
+          <div v-if="step===9">平方后多了一项。它去哪了？<br>2 × (−10) × (−57.5) = 1150</div>
+        </div>
+        <div v-if="step>=10" class="terms" :class="{cancel:step===11}">
+          <span>灰度</span><strong>组内 a</strong><b>组间 b</b><span>2ab</span>
+          <template v-for="t in terms" :key="t.gray">
+            <span>{{ t.gray }}</span><strong>{{ t.a }}</strong><b>{{ t.b }}</b><span>{{ t.cross }}</span>
+          </template>
+        </div>
+        <div v-if="step===10">同一组的 b 相同，a 加起来是 0。每组的 2ab 加起来也是 0。</div>
+        <div v-if="step===11" class="math">每组的 2ab 都抵消了。两边取平均，得到<br>
+          总方差 = <strong>组内方差</strong> + <b>组间方差</b><br>
+          {{ total.variance }} = <strong>{{ split.variance }}</strong> + <b>{{ split.between }}</b>
         </div>
       </template>
       <template v-else>
@@ -93,11 +153,11 @@ function next() {
         <div>总方差 {{ total.variance }} = <strong>组内方差</strong> + <b>组间方差</b></div>
         <div class="comparison">
           <div v-for="s in splits" :key="s.cut" class="row">
-            <div>阈值 {{ s.cut }} <strong>{{ s.variance }}</strong> <b>{{ total.variance }} − {{ s.variance }} = {{ total.variance - s.variance }}</b></div>
+            <div>阈值 {{ s.cut }} <strong>{{ s.variance }}</strong> <b>{{ s.between }}</b></div>
             <div class="bar"><div :style="{width:s.variance/total.variance*100+'%'}"></div></div>
           </div>
         </div>
-        <div v-if="step===5">总长度不变。哪条的绿色更短，黄色更长？</div>
+        <div v-if="step===12">总长度不变。哪条的绿色更短，黄色更长？</div>
         <div v-else class="reveal">组内方差最小时，组间方差最大。<br>
           <strong>逐个试阈值，选绿色最短的分法，这就是大津法。</strong>
         </div>
@@ -142,6 +202,16 @@ button.primary { background:var(--accent); color:#081718; font-weight:600; }
 .boundary { box-shadow:-3px 0 #ffbe70; }
 .math { min-height:8cqh; }
 .shown,.math,.reveal,.comparison { animation:appear .35s both; }
+.representatives.tiles div { line-height:1.7; background:#172226; }
+.representatives b { display:block; animation:toMean .5s both; }
+@keyframes toMean { from { opacity:0; transform:translateY(-70%); } }
+.offset { display:inline-block; margin:0 .7em; }
+.path { display:flex; justify-content:space-between; align-items:center; font-size:clamp(12px,2.4cqw,22px); }
+.path strong::before,.path b::before { content:'←'; margin-right:3cqw; }
+.path strong,.path b,.terms,.offset { animation:appear .4s both; }
+.terms { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; font-variant-numeric:tabular-nums; }
+.terms > * { padding:3px; background:#172226; }
+.cancel span:nth-child(4n+4):not(:nth-child(4)) { text-decoration:line-through 2px #ffbe70; opacity:.65; transition:opacity .4s; }
 @container (max-width:440px) {
   .row { font-size:12px; }
   .row strong { margin-left:.5em; }

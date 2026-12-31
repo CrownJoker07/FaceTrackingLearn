@@ -15,7 +15,7 @@ const act = ref(1)
 const prompts = [
   '橙线移到哪里，能让两个眉毛像素都变黑、皮肤都变白？',
   '看每个像素到本组均值的距离。距离越短，同组的灰度越接近。',
-  '先不分组，算出整张图的总方差。再看看分组后，两段颜色怎样变化。',
+  '总方差衡量全图的灰度差异。分组以后，多少差异来自组内，多少来自两组之间？',
 ]
 const grayscale = useTemplateRef('grayscale')
 const binary = useTemplateRef('binary')
