@@ -45,7 +45,12 @@ const actions = ['换成阈值 100', '怎样比较分组？', '看两种分法',
           </div>
           <span :class="{ winner: t === 100 }">组内方差<br>{{ t === 40 ? '1850' : '62.5 ✓' }}</span>
         </div>
-        <div>阈值 100 的组内方差更小。<br><strong>大津法</strong>逐个尝试阈值，选出组内方差最小的分法。</div>
+        <div>
+          阈值 100 的组内方差更小。<br>
+          <strong>总方差 = 组内方差 + 组间方差</strong><br>
+          同一张图的总方差不变。组内方差最小时，组间方差就最大。<br>
+          所以，<strong>大津法</strong>只需逐个尝试阈值，选出组内方差最小的分法。
+        </div>
       </template>
     </div>
     <div class="actions">
