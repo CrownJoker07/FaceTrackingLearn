@@ -6,9 +6,23 @@ import { countGrayValues } from '../06-histogram/histogram'
 import { bestThreshold, scoreThresholds } from './otsu'
 import GrayHistogram from '../06-histogram/GrayHistogram.vue'
 import VarianceCurve from './VarianceCurve.vue'
+import PixelLesson from './PixelLesson.vue'
 import LessonPanel from '../../components/LessonPanel.vue'
 import { onFrame, width, height } from '../../composables/useCamera'
 import { threshold } from '../../composables/session'
+
+const act = ref(1)
+const prompts = [
+  '橙线移到哪里，能让两个眉毛像素都变黑、皮肤都变白？',
+  '看每个像素到本组均值的距离。距离越短，同组的灰度越接近。',
+  '同一张图的总方差固定。绿色缩短时，黄色会怎样变化？',
+]
+let startExperiment = false
+
+function finishLesson() {
+  act.value = 0
+  startExperiment = true
+}
 
 const grayscale = useTemplateRef('grayscale')
 const binary = useTemplateRef('binary')
@@ -49,10 +63,15 @@ function search() {
 }
 
 onFrame(frame => {
+  if (act.value) return
   if (mode.value === 'live') {
     toGrayscale(frame)
     grayscale.value!.getContext('2d')!.putImageData(frame, 0, 0)
     counts.value = countGrayValues(frame)
+    if (startExperiment) {
+      startExperiment = false
+      if (best.value !== null) search()
+    }
   } else {
     frame.data.set(snapshot.data)
     if (scanning.value) {
@@ -68,7 +87,7 @@ onFrame(frame => {
 <template>
   <LessonPanel>
     <template #stage>
-      <div class="step-7">
+      <div class="step-7" :inert="!!act">
         <div>灰度图 · {{ mode === 'live' ? '实时' : '已定格' }}
           <canvas ref="grayscale" :width="width" :height="height"></canvas>
         </div>
@@ -105,28 +124,16 @@ onFrame(frame => {
           <button v-if="mode !== 'live'" @click="mode = 'live'">恢复实时画面</button>
         </div>
       </div>
+      <Transition name="fade">
+        <PixelLesson v-if="act" :act="act" @advance="act++" @finish="finishLesson" />
+      </Transition>
     </template>
     <template #panel>
-      <div class="sample">
-        <b>哪条橙线把眉毛和皮肤分开了？</b>
-        <div class="example labels"><span>灰度值</span><span>眉毛</span><span>皮肤</span></div>
-        <div class="example" v-for="cut in [40, 100]" :key="cut">
-          <span>阈值 {{ cut }}</span>
-          <span v-for="g in [30, 50, 150, 160]" :key="g" :class="{ cut: g === (cut === 40 ? 50 : 150) }"
-            :style="{ background: 'rgb(' + g + ' ' + g + ' ' + g + ')', color: g < 128 ? 'white' : 'black' }">{{ g }}</span>
-        </div>
-        <p>选 40，浅色眉毛（50）混进了皮肤组。选 100，两个眉毛像素都留在黑色组。</p>
-        <b>计算机不知道哪格是眉毛，怎么选？</b>
-        <p>看每个灰度离本组均值有多远。选 100 时，两组均值是 40 和 155，四个像素分别相差 10、10、5、5。</p>
-        <p>把这些距离平方再平均，就是<strong>组内方差</strong>。</p>
-        <strong>（10² + 10² + 5² + 5²）÷ 4 = 62.5</strong>
-        <p>阈值 40 的组内方差是 1850，比 62.5 大，所以选 100。</p>
-        <b>为什么只比组内方差？</b>
-        <p>同一帧里，移动阈值只改变分组，总方差不变。</p>
-        <strong>总方差 = 组内方差 + 组间方差</strong>
-        <p>绿色越短，黄色就越长。让组内方差最小，也就让组间方差最大。</p>
-        <p class="action">逐个试阈值，选出绿色最短的分法。这就是大津法（Otsu）。</p>
-      </div>
+      <p v-if="act" class="action">{{ prompts[act - 1] }}</p>
+      <p v-else-if="scanning" class="action">橙线逐个试阈值，黄点标出目前最小的组内方差。</p>
+      <p v-else-if="mode === 'done'" class="action">切换手选和自动，看看哪张图里的眉毛更完整。</p>
+      <p v-else class="action">拖动滑块，看阈值怎样改变眉毛的轮廓。</p>
+      <p v-if="!act" class="next">头发和背景也参与了计算。能只看眉毛附近吗？</p>
     </template>
   </LessonPanel>
 </template>
@@ -152,9 +159,6 @@ input { margin: 0 7px 0 51px; accent-color: #ffbe70; min-width: 0; }
 .step-7 b { color: #ffbe70; }
 .modes { justify-self: center; width: min(100%, 620px); }
 .modes button { background: #121a1d; font-size: clamp(12px, 2cqw, 15px); }
-.sample { margin-top: 14px; padding-top: 14px; }
-.sample p { margin: 8px 0; line-height: 1.6; }
-.example { display: grid; grid-template-columns: 72px repeat(4, 1fr); gap: 6px; margin: 6px 0; font-size: 14px; line-height: 32px; text-align: center; }
-.labels span:not(:first-child) { grid-column: span 2; color: var(--accent); }
-.example .cut { box-shadow: -4px 0 #ffbe70; }
+.fade-leave-active { transition: opacity .35s; pointer-events: none; }
+.fade-leave-to { opacity: 0; }
 </style>

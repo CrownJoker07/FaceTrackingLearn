@@ -97,10 +97,10 @@ export const lessons = [
     component: Lesson07,
     name: '自动阈值',
     title: '怎样让计算机自动选阈值？',
-    goal: '怎样把眉毛和皮肤分开，又不把深浅不同的眉毛拆成两组？',
-    action: '组间差异大，两组明暗分明。组内差异小，同组灰度相近。',
+    goal: '先用 4 个像素分开眉毛和皮肤，再把同样的方法用到整张图上。',
+    action: '',
     finding: '',
-    next: '头发和背景也参与了计算。能只看眉毛附近吗？',
+    next: '',
   },
   {
     component: Lesson08,
