@@ -15,15 +15,8 @@ const act = ref(1)
 const prompts = [
   '橙线移到哪里，能让两个眉毛像素都变黑、皮肤都变白？',
   '看每个像素到本组均值的距离。距离越短，同组的灰度越接近。',
-  '同一张图的总方差固定。绿色缩短时，黄色会怎样变化？',
+  '先不分组，算出整张图的总方差。再看看分组后，两段颜色怎样变化。',
 ]
-let startExperiment = false
-
-function finishLesson() {
-  act.value = 0
-  startExperiment = true
-}
-
 const grayscale = useTemplateRef('grayscale')
 const binary = useTemplateRef('binary')
 const counts = shallowRef(new Uint32Array(256))
@@ -68,10 +61,6 @@ onFrame(frame => {
     toGrayscale(frame)
     grayscale.value!.getContext('2d')!.putImageData(frame, 0, 0)
     counts.value = countGrayValues(frame)
-    if (startExperiment) {
-      startExperiment = false
-      if (best.value !== null) search()
-    }
   } else {
     frame.data.set(snapshot.data)
     if (scanning.value) {
@@ -125,7 +114,7 @@ onFrame(frame => {
         </div>
       </div>
       <Transition name="fade">
-        <PixelLesson v-if="act" :act="act" @advance="act++" @finish="finishLesson" />
+        <PixelLesson v-if="act" :act="act" @advance="act++" @finish="act = 0" />
       </Transition>
     </template>
     <template #panel>
