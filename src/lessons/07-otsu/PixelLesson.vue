@@ -5,9 +5,9 @@ const props = defineProps<{ act: number }>()
 const emit = defineEmits<{ advance: [], finish: [] }>()
 const step = ref(0)
 const pixels = [30, 50, 150, 160]
-const titles = ['分组', '组内方差', '大津法']
+const titles = ['分组', '组内差异', '大津法']
 const actions = [
-  ['移到阈值 100', '计算组内方差'],
+  ['移到阈值 100', '比较两种分法', '衡量组内差异'],
   ['算均值', '看灰度 30', '看灰度 50', '求偏差平均值', '试试平方', '求方差', '看全部距离', '算平方', '取平均', '换阈值 40',
    '算均值', '看距离', '算平方', '取平均', '计算总方差'],
   ['算均值', '看距离', '算平方', '取平均', '看组均值', '算组间方差', '换阈值 40', '拆开偏差',
@@ -56,7 +56,16 @@ function next() {
       <span v-for="(name, i) in titles" :key="name" :aria-current="act === i+1 ? 'step' : undefined">{{ i+1 }}　{{ name }}</span>
     </div>
     <div class="scene">
-      <template v-if="act === 1">
+      <template v-if="act === 1 && step === 2">
+        <h3>灰度 50 和谁分在了一起？</h3>
+        <div v-for="s in splits" :key="s.cut" class="line shown">
+          <span>阈值 {{ s.cut }}</span>
+          <span v-for="g in pixels" :key="g" :class="{boundary:g===s.groups[1][0], companion:(g < s.cut)===(50 < s.cut)}">{{ g }}</span>
+        </div>
+        <div class="math">阈值 40 把 50 和 150、160 分在一起。<br>阈值 100 把 50 和更接近的 30 分在一起。</div>
+        <strong>怎样用一个数，比较每种分法里同组像素的灰度差异？</strong>
+      </template>
+      <template v-else-if="act === 1">
         <h3>哪条分界线能分开眉毛和皮肤？</h3>
         <div class="grid">
           <span>眉毛</span><span>皮肤</span>
@@ -68,7 +77,7 @@ function next() {
           </div>
           <i class="cut" :style="{left: step ? '50%' : '25%'}"><em>阈值 {{ threshold }}</em></i>
         </div>
-        <span>{{ step ? '眉毛变黑，皮肤变白' : '浅色眉毛也变白了' }}</span>
+        <span>{{ step ? '眉毛变黑，皮肤变白。可计算机只知道灰度，怎么判断哪种分法更好？' : '浅色眉毛也变白了' }}</span>
       </template>
       <template v-else-if="act === 2 && step >= 2 && step <= 6">
         <h3>暗组 · 灰度和偏差有什么区别？</h3>
@@ -104,7 +113,7 @@ function next() {
         </div>
       </template>
       <template v-else-if="act === 2 || step < 5">
-        <h3>{{ act === 2 ? '阈值 ' + threshold + ' · 计算组内方差' : '不分组 · 计算总方差' }}</h3>
+        <h3>{{ act === 2 ? '阈值 ' + threshold + ' · 同组的灰度有多接近？' : '不分组 · 计算总方差' }}</h3>
         <div class="calculation">
           <div class="line">
             <span>灰度</span>
@@ -126,11 +135,14 @@ function next() {
           </div>
         </div>
         <div class="math" :key="step">
-          <template v-if="phase===0">{{ act===2 ? '橙线左边变黑，右边变白。分别算两组的均值。' : '把四个像素放在一起，只算一个均值。' }}</template>
+          <template v-if="phase===0">{{ act===2 ? '先找出每组的平均灰度，再看各个像素离它有多远。' : '把四个像素放在一起，只算一个均值。' }}</template>
           <template v-else-if="phase===1">每个像素离{{ act===2 ? '本组' : '全图' }}均值有多远？</template>
           <template v-else-if="phase===2">例如，灰度 {{ pixels[1] }} 到均值 {{ example.means[act===2 && threshold===40 ? 1 : 0] }} 的距离是 {{ example.distances[1] }}。</template>
           <template v-else-if="phase===3">{{ example.squares.join(' + ') }} = {{ example.sum }}</template>
-          <strong v-else>{{ act===2 ? '组内方差' : '总方差' }} = {{ example.sum }} ÷ 4 = {{ example.variance }}</strong>
+          <div v-else>
+            <div v-if="act===2 && threshold===100">把两个组里所有像素的偏差平方一起取平均，就得到组内方差。</div>
+            <strong>{{ act===2 ? '组内方差' : '总方差' }} = {{ example.sum }} ÷ 4 = {{ example.variance }}</strong>
+          </div>
         </div>
       </template>
       <template v-else-if="step <= 7">
@@ -222,6 +234,7 @@ button.primary { background:var(--accent); color:#081718; font-weight:600; }
 .line { display:grid; grid-template-columns: 12% repeat(4,1fr); gap:1%; align-items:center; min-height:7cqh; font-size:clamp(12px,2.25cqw,20px); }
 .line:not(:first-child):not(.shown) { visibility:hidden; }
 .line span:not(:first-child) { background:#172226; padding:1.5cqh 0; border-radius:4px; }
+.line .companion:not(:first-child) { background:#123e39; color:var(--accent); }
 .boundary { box-shadow:-3px 0 #ffbe70; }
 .math { min-height:8cqh; }
 .shown,.math,.reveal,.comparison { animation:appear .35s both; }
